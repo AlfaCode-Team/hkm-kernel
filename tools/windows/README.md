@@ -64,7 +64,8 @@ The MSI cannot carry PHP, Composer or `vendor\`, so a deferred custom action run
    and copies the other DLLs in that zip (`brotlienc.dll`) next to `php.exe`, where Windows
    looks for them. Swoole builds for native Windows since 6.x, but that build has only the
    coroutine server (`Swoole\Coroutine\Http\Server`), not the multi-process
-   `Swoole\Http\Server` that `app/swoole/index.php` starts; `hkm doctor` says so.
+   `Swoole\Http\Server`. `app/swoole/index.php` falls back to the coroutine server when
+   the multi-process one is missing: one process, one kernel.
    OpenSwoole has no Windows build at all.
 4. downloads `composer.phar` into `composer\` and writes a `composer.bat` that runs it with
    that PHP
