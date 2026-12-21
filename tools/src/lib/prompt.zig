@@ -612,12 +612,62 @@ fn displayWidth(s: []const u8) usize {
 }
 
 /// Current terminal column count, or 80 when stdout is not a TTY.
+/// Width of the terminal stdout is attached to, or 80 when it cannot be asked.
+///
+/// One way per OS. This used to make the LINUX ioctl syscall everywhere: on
+/// Windows that raw syscall is an access violation, so every `hkm` command in
+/// a real console window died before printing a byte (0xC0000005 - silent in a
+/// release build). It only runs when stdout is a TTY, which is why captured
+/// output, CI and the tests never reached it.
 fn termCols() usize {
+    const cols: ?usize = switch (@import("builtin").os.tag) {
+        .linux => linuxCols(),
+        .windows => windowsCols(),
+        .macos, .freebsd, .netbsd, .openbsd, .dragonfly => bsdCols(),
+        else => null,
+    };
+    return cols orelse 80;
+}
+
+fn linuxCols() ?usize {
     var ws: std.posix.winsize = undefined;
     const rc = std.os.linux.ioctl(std.posix.STDOUT_FILENO, std.os.linux.T.IOCGWINSZ, @intFromPtr(&ws));
     const signed: isize = @bitCast(rc); // negative == -errno
-    if (signed >= 0 and ws.col > 0) return ws.col;
-    return 80;
+    return if (signed >= 0 and ws.col > 0) ws.col else null;
+}
+
+/// libc's ioctl - the BSDs and macOS have no stable raw syscall ABI to call.
+fn bsdCols() ?usize {
+    const c = struct {
+        extern "c" fn ioctl(fd: c_int, request: c_ulong, ...) c_int;
+    };
+    var ws: std.posix.winsize = undefined;
+    if (c.ioctl(1, @intCast(std.c.T.IOCGWINSZ), &ws) != 0) return null;
+    return if (ws.col > 0) ws.col else null;
+}
+
+/// The visible window's width, not the screen buffer's (which is often 120+
+/// columns wider than what can be seen).
+fn windowsCols() ?usize {
+    const w = struct {
+        const COORD = extern struct { X: i16, Y: i16 };
+        const SMALL_RECT = extern struct { Left: i16, Top: i16, Right: i16, Bottom: i16 };
+        const CONSOLE_SCREEN_BUFFER_INFO = extern struct {
+            dwSize: COORD,
+            dwCursorPosition: COORD,
+            wAttributes: u16,
+            srWindow: SMALL_RECT,
+            dwMaximumWindowSize: COORD,
+        };
+        extern "kernel32" fn GetConsoleScreenBufferInfo(
+            console: std.os.windows.HANDLE,
+            info: *CONSOLE_SCREEN_BUFFER_INFO,
+        ) callconv(.winapi) c_int;
+    };
+    var info: w.CONSOLE_SCREEN_BUFFER_INFO = undefined;
+    if (w.GetConsoleScreenBufferInfo(std.Io.File.stdout().handle, &info) == 0) return null;
+    const width = @as(i32, info.srWindow.Right) - @as(i32, info.srWindow.Left) + 1;
+    return if (width > 0) @intCast(width) else null;
 }
 
 // ---------------------------------------------------------------------------
