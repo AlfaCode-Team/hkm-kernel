@@ -34,6 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case and slash direction. `hkm upgrade` and `hkm uninstall` use the same
   paths.
 
+### CI
+
+- **Every pull request now builds the Windows `.msi` and installs it.** The
+  MSI used to be built only by the release, after a merge, where a failure
+  stops the whole release. CI's new `Windows bundle` and `Windows MSI (build +
+  install)` jobs build it the same way, install it silently on a Windows
+  runner (so `setup-runtime.ps1` really downloads PHP, turns on the extensions
+  and installs Composer), run `hkm --version` and `hkm doctor`, check the
+  extensions are loaded, and uninstall it again.
+
 ## [1.22.4] - 2026-12-21
 
 ### Fixed

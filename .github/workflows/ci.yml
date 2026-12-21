@@ -62,3 +62,78 @@ jobs:
           for t in x86_64-linux-gnu x86_64-windows-gnu aarch64-macos x86_64-macos; do
             echo "::group::$t"; zig build --release=small -Dtarget="$t"; echo "::endgroup::"
           done
+
+  # ── Windows installer: build the .msi and install it, on every PR ──────────
+  # The release builds the .msi too, but only AFTER a merge, and a failing MSI
+  # job there stops the whole release from publishing. These two jobs make the
+  # same build - plus a real silent install - a PR check instead.
+  #
+  # Stage 1 (Linux): the zip, exactly as release.yml's build-windows makes it.
+  windows-bundle:
+    name: Windows bundle
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - name: Setup Zig (self-hosted pinned toolchain)
+        run: ./tools/ci/setup-zig.sh
+        env: { ZIG_DIST_URL: "${{ vars.ZIG_DIST_URL }}" }
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: "8.4", tools: composer }
+      - name: Bundle (windows)
+        run: VERSION=0.0.1 ./tools/bundle.sh windows
+      - uses: actions/upload-artifact@v7
+        with: { name: windows-zip, path: dist/*.zip }
+
+  # Stage 2 (Windows): WiX only runs here. Build, then install silently: that
+  # runs setup-runtime.ps1 for real (PHP, php.ini + extensions, redis, Composer,
+  # vendor\), which is the part most likely to break.
+  windows-msi:
+    name: Windows MSI (build + install)
+    needs: windows-bundle
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7      # for tools/windows/msi only
+      - uses: actions/download-artifact@v8
+        with: { name: windows-zip, path: zip/ }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: "9.0.x" }
+      - name: Build the MSI
+        shell: pwsh
+        run: |
+          Expand-Archive -Path (Get-ChildItem zip/*.zip | Select-Object -First 1).FullName -DestinationPath payload
+          ./tools/windows/msi/build-msi.ps1 -Version 0.0.1 -Payload payload/hkm-kernel-win -OutDir dist
+      - name: Install it silently
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem dist/*.msi | Select-Object -First 1).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /l*v `"$env:RUNNER_TEMP\msi-install.log`"" -Wait -PassThru
+          Get-Content "$env:TEMP\hkm-kernel-setup.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "msiexec exited $($p.ExitCode)" }
+      - name: hkm runs, and doctor finds a usable environment
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\HKM"
+          $env:HKM_PHP_BIN = "$dir\php\php.exe"
+          $env:Path = "$dir;$dir\php;$dir\composer;$env:Path"
+          & "$dir\hkm.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "hkm --version exited $LASTEXITCODE" }
+          & "$dir\hkm.exe" doctor
+          if ($LASTEXITCODE -ne 0) { throw "hkm doctor exited $LASTEXITCODE" }
+          & "$dir\php\php.exe" -r "foreach (['openssl','curl','mbstring','fileinfo','zip','gd','intl','sodium'] as `$e) { if (!extension_loaded(`$e)) { fwrite(STDERR, `"missing `$e\n`"); exit(1); } }"
+          if ($LASTEXITCODE -ne 0) { throw "an extension the installer turns on is not loaded" }
+      - name: Uninstall cleanly
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem dist/*.msi | Select-Object -First 1).FullName
+          $p = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /l*v `"$env:RUNNER_TEMP\msi-uninstall.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall exited $($p.ExitCode)" }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\HKM\php") { throw "uninstall left php\ behind" }
+      - name: Keep the installer logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: msi-logs
+          path: |
+            ${{ runner.temp }}/msi-*.log
+            ${{ env.TEMP }}/hkm-kernel-setup.log
