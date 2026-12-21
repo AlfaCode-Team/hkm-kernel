@@ -78,9 +78,11 @@ composer install                 # also wires the git hooks (core.hooksPath=.git
 vendor/bin/phpunit               # run the test suite
 ```
 
-> `composer install` sets `core.hooksPath=.githooks` for you. If you skip
-> Composer, run `git config core.hooksPath .githooks` manually so the commit
-> hooks are active.
+> `composer install` sets `core.hooksPath=.githooks` for you, on every OS (the
+> hook is a `@php -r` one-liner, so it also works under `cmd.exe`). It does
+> nothing outside a git checkout, which is what lets the same `composer.json`
+> install cleanly from a release bundle. If you skip Composer, run
+> `git config core.hooksPath .githooks` manually so the commit hooks are active.
 
 ---
 

@@ -4,6 +4,37 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **A Windows `.msi`** (`hkm-kernel-<v>-windows-x64.msi`), built by the new
+  `build-windows-msi` release job from the same payload as the zip. Per-user, no
+  admin: it installs into `%LOCALAPPDATA%\Programs\HKM`, downloads a private
+  PHP 8.4 and Composer, writes `php.ini` with the extensions the kernel needs,
+  runs `composer install`, and puts `hkm`, `php` and `composer` on the user
+  `PATH` with `HKM_PHP_BIN` pointing at that PHP. Uninstall removes all of it
+  except the project registry. Sources in `tools/windows/msi/`.
+
+### Fixed
+
+- **The Windows zip could not be installed.**
+  - `composer install` always failed on Windows: the `post-install-cmd` hook
+    was `git config core.hooksPath .githooks || true`, and `cmd.exe` has no
+    `true`. The hook is now a `@php -r` one-liner that only runs in a git
+    checkout.
+  - `install.bat` shipped with LF line endings, ran `composer` (a `.bat`)
+    without `call`, never checked for PHP, and left a fresh PHP zip with no
+    `php.ini` — so openssl, curl, mbstring, fileinfo and zip were all off. It
+    now checks PHP 8.4.1+, creates or fixes `php.ini` (`install-php-check.php`),
+    stops with a clear message on every failure, pauses when double-clicked,
+    and adds `hkm` to the user `PATH`. It ships with CRLF endings.
+- **`hkm doctor` on Windows reported PHP, Composer and git as missing** and
+  `hkm` as not on PATH. PATH was split on `:` — which cuts every `C:\...` entry
+  in two — and names were never tried with the PATHEXT suffixes (`php.exe`,
+  `composer.bat`). Both are fixed in `findOnPath`, `countOnPath` and
+  `dirOnPath`, and the PATH advice no longer suggests a bash `export` there.
+
 ## [1.22.1] - 2026-11-14
 
 ### Fixed
