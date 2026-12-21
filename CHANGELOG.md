@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.5] - 2026-12-22
+
+### Added
+
+- **The Windows installers turn on the optional PHP extensions too.** The
+  `.msi` and `install.bat` enabled only what the kernel requires, so
+  `hkm doctor` listed gd, intl, sodium, opcache and redis as absent on a fresh
+  install. `install-php-check.php` now turns on gd, intl, sodium and
+  `zend_extension=opcache` (all shipped in the official PHP zip) and, with the
+  new `--redis` step, downloads `php_redis.dll` built for that exact PHP from
+  PHP's Windows PECL builds, proves it loads in a fresh process, and backs it
+  out if it does not. That step never fails an install (`HKM_SKIP_REDIS=1`
+  skips it). An upgrade turns them on in an existing install's `php.ini` too.
+- `hkm doctor` says swoole and openswoole are not available on native Windows
+  (use WSL or Docker) instead of listing them as merely absent.
+
+### Fixed
+
+- **`hkm doctor` showed Linux install paths on Windows**: `/opt/hkm-kernel` as
+  the system scope and "(no HOME — user scope unresolvable)" as the user one,
+  on a machine whose `.msi` install was working. Windows now has its own
+  layout: the user scope is `%LOCALAPPDATA%\Programs\HKM\hkm-kernel` (the
+  `.msi`'s, `hkm.exe` beside it; `HKM_PREFIX` still moves it) and the system
+  scope `%ProgramFiles%\HKM\hkm-kernel`. The home folder falls back to
+  `%USERPROFILE%`, so `config.env` resolves too, and scope matching ignores
+  case and slash direction. `hkm upgrade` and `hkm uninstall` use the same
+  paths.
+
 ## [1.22.4] - 2026-12-21
 
 ### Fixed

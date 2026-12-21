@@ -126,8 +126,14 @@ const preflight =
     \\    if (in_array(strtolower($e), $loadedNames, true)) { return true; }
     \\    return strtolower($e) === 'opcache' && in_array('zend opcache', $loadedNames, true);
     \\};
+    \\// Swoole and OpenSwoole do not build for native Windows: say where they do
+    \\// run instead of listing them as something the installer missed.
+    \\$noWin = ['swoole', 'openswoole'];
     \\foreach ($optional as $e => $why) {
     \\    $state = $isLoaded($e) ? 'present' : 'absent';
+    \\    if ($state === 'absent' && PHP_OS_FAMILY === 'Windows' && in_array($e, $noWin, true)) {
+    \\        $why .= ' -- not on native Windows; use WSL or Docker';
+    \\    }
     \\    if ($e === 'opcache' && $state === 'present' && !filter_var(ini_get('opcache.enable'), FILTER_VALIDATE_BOOL)) {
     \\        $state = 'OFF';
     \\        $why   = 'production performance -- loaded but opcache.enable=0';

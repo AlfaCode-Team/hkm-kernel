@@ -30,6 +30,13 @@ pub fn path(allocator: std.mem.Allocator, env: *EnvMap) !?[]const u8 {
     if (env.get("HOME")) |home| {
         if (home.len > 0) return try std.fmt.allocPrint(allocator, "{s}/.config/hkm/config.env", .{home});
     }
+    // Windows has no HOME: the same file under %USERPROFILE%, the folder
+    // install_scope.homeDir() also falls back to.
+    if (@import("builtin").os.tag == .windows) {
+        if (env.get("USERPROFILE")) |home| {
+            if (home.len > 0) return try std.fs.path.join(allocator, &.{ home, ".config", "hkm", "config.env" });
+        }
+    }
     return null;
 }
 

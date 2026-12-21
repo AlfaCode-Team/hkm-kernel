@@ -16,7 +16,7 @@ hkm-kernel-win/
 | File | Used by | Job |
 |---|---|---|
 | `install.bat` | the zip | check PHP ≥ 8.4.1, fix `php.ini`, `composer install`, add `hkm` to the user PATH |
-| `install-php-check.php` | both | enable the extensions the kernel needs in `php.ini`, or with `--check` only report them |
+| `install-php-check.php` | both | turn on the required and optional extensions in `php.ini`; `--check` reports them; `--redis` downloads `php_redis.dll` |
 | `INSTALL.txt` | the zip | the zip's how-to |
 | `msi/Package.wxs`, `msi/HkmKernel.wixproj` | the `.msi` | the WiX 6.0.2 package |
 | `msi/setup-runtime.ps1` | the `.msi` | download PHP + Composer, run `composer install`; `-Remove` undoes it |
@@ -38,8 +38,14 @@ The MSI cannot carry PHP, Composer or `vendor\`, so a deferred custom action run
    `HKM_PHP_ZIP=<path or URL>` uses that zip instead.
 2. installs the VC++ 2015–2022 runtime if `php.exe` fails with "DLL not found". This shows
    a UAC prompt.
-3. runs `install-php-check.php` (creates `php\php.ini` from `php.ini-production`), then again
-   with `--check` in a new process
+3. runs `install-php-check.php`, which creates `php\php.ini` from `php.ini-production` and
+   turns on the required extensions and the optional ones the zip ships (gd, intl, sodium,
+   `zend_extension=opcache`). It then runs again with `--check` in a new process. A third
+   run, `--redis`, downloads `php_redis.dll` for this PHP (version, NTS/TS, compiler, x64)
+   from `downloads.php.net/~windows/pecl/releases/redis/`. It takes the newest stable
+   release, loads it in a fresh process to prove it works, and backs it out if it doesn't.
+   This step never fails the install. Set `HKM_SKIP_REDIS=1` to skip it.
+   Swoole and OpenSwoole are not offered: they don't build for native Windows.
 4. downloads `composer.phar` into `composer\` and writes a `composer.bat` that runs it with
    that PHP
 5. runs `composer install --no-dev --optimize-autoloader` in `hkm-kernel\`

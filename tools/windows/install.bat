@@ -39,13 +39,16 @@ for /f "delims=" %%V in ('php -r "echo PHP_VERSION;"') do echo       PHP %%V
 
 REM --- 2. extensions -----------------------------------------------------------
 REM The first run enables what is missing in php.ini (creating php.ini when PHP
-REM runs without one, as a fresh PHP zip does). The second, in a NEW php process
-REM so the edited php.ini is what it loads, only checks.
+REM runs without one, as a fresh PHP zip does): the required extensions plus the
+REM optional ones the zip ships (gd, intl, sodium, opcache). The second, in a NEW
+REM php process so the edited php.ini is what it loads, only checks. The third
+REM downloads php_redis.dll for this PHP; it is optional and never fails here.
 echo [2/4] Checking PHP extensions...
 php "%KERNEL%\install-php-check.php"
 if errorlevel 1 goto :failed
 php "%KERNEL%\install-php-check.php" --check
 if errorlevel 1 goto :failed
+php "%KERNEL%\install-php-check.php" --redis
 
 REM --- 3. Composer -------------------------------------------------------------
 echo [3/4] Installing PHP dependencies with Composer (this can take a few minutes)...

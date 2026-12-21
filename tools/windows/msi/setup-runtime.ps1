@@ -146,6 +146,10 @@ try {
     if ($LASTEXITCODE -ne 0) { Fail "could not configure php.ini (see above)" }
     & $Php $check --check     # a new process, so it loads the php.ini just written
     if ($LASTEXITCODE -ne 0) { Fail "PHP extensions are still missing (see above)" }
+    # Optional: php_redis.dll for this PHP from PHP's Windows PECL builds. Needs
+    # the openssl/zip the first run turned on, hence its own process; a failure
+    # is reported and the install carries on.
+    & $Php $check --redis
 
     # ── 3. Composer ─────────────────────────────────────────────────────────
     New-Item -ItemType Directory -Path $ComposerDir -Force | Out-Null
