@@ -99,7 +99,7 @@ The north-star goals that guide every decision in this repo:
   pipelines, domain + integration event system, and the port interfaces.
 - **The five access rules**, enforced at runtime via `ModuleContainer::bindInternal()`.
 - **Native distribution** — `hkm` launcher + `hkm-config` built with Zig; `.deb`, macOS
-  `.app`, and Windows `.zip` bundles published automatically from `CHANGELOG.md`.
+  `.app`, and Windows `.msi` + `.zip` bundles published automatically from `CHANGELOG.md`.
 - **First-party plugins** (see [the full table](#batteries-included-plugins)) — Auth,
   User, Tenancy, OAuth2, Validation, Mail, Storage, Session/Cookie, HttpClient,
   SecurityFilters, I18n, View/ViteManifest/Pageflow.
@@ -414,8 +414,15 @@ wherever you want it, then run
 `HKM.app/Contents/Resources/opt/hkm-kernel/install.sh`. The launcher
 self-locates its kernel, so the bundle works from any directory.
 
-**Windows** — extract `hkm-kernel-<version>-windows-x86_64.zip`, run
-`hkm-kernel\install.bat`, and add the folder to `PATH`.
+**Windows** — run `hkm-kernel-<version>-windows-x64.msi`. It installs for the current user
+(no admin rights) into `%LOCALAPPDATA%\Programs\HKM`, downloads its own PHP 8.4 and
+Composer, turns on the PHP extensions the kernel needs, installs `vendor\`, and puts `hkm`,
+`php` and `composer` on your `PATH`. Open a new terminal and run `hkm doctor`. Offline, give
+it a PHP zip: `msiexec /i hkm-kernel-<version>-windows-x64.msi HKM_PHP_ZIP=C:\path\php.zip`.
+
+Or, with PHP 8.4 already installed: extract `hkm-kernel-<version>-windows-x86_64.zip` and run
+`hkm-kernel\install.bat` — it checks PHP, enables the extensions in `php.ini`, installs the
+dependencies and adds `hkm` to your `PATH`.
 
 The launcher **self-locates** the kernel — no environment variables required on a standard
 install. Runtime PHP dependencies are resolved with Composer on the target at install time,
@@ -812,8 +819,17 @@ VERSION=1.2.3 ./tools/bundle.sh all         # .deb + macOS .app + Windows .zip �
 # MODULES=git ./tools/bundle.sh linux       # fetch path-repo modules from pinned commits
 ```
 
+The Windows `.msi` wraps the staged zip payload with WiX, which only runs on Windows (needs the
+.NET SDK):
+
+```powershell
+.\tools\windows\msi\build-msi.ps1 -Version 1.2.3   # dist\hkm-kernel-win → dist\hkm-kernel-1.2.3-windows-x64.msi
+```
+
+See [`tools/windows/README.md`](tools/windows/README.md) for how the Windows installers work.
+
 Releases are cut by pushing a `v*` tag — CI runs the test suite first, then builds all three
-OS bundles and publishes them automatically.
+OS bundles (plus the `.msi`, on a Windows runner) and publishes them automatically.
 
 ### Releasing (branch model + automation)
 

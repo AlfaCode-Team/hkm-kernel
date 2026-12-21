@@ -18,6 +18,7 @@ const uninstall_cmd = @import("commands/uninstall.zig");
 const version_cmd = @import("commands/version.zig");
 const kernel = @import("lib/kernel.zig");
 const util = @import("lib/util.zig");
+const winconsole = @import("lib/winconsole.zig");
 const userconfig = @import("lib/userconfig.zig");
 const banner = @import("lib/banner.zig");
 const prompt = @import("lib/prompt.zig");
@@ -176,14 +177,19 @@ fn ownsDevFlag(args: []const []const u8) bool {
 pub fn main(init: std.process.Init.Minimal) !void {
     var mm = memory.Manager.init();
 
+    // UTF-8 + ANSI on a Windows console, restored on every way out below.
+    winconsole.enter();
+
     const code = dispatch(init, &mm) catch |err| {
         // Still tear down on the error path, so a failing command reports its
         // leaks too.
         _ = mm.deinit(reportRuntime());
+        winconsole.leave();
         return err;
     };
 
     const teardown = mm.deinit(reportRuntime());
+    winconsole.leave();
 
     // HKM_MEM_STRICT turns a leak into a failing exit status, so CI can treat
     // leaks as build failures rather than something a human has to notice in

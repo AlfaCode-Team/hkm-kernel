@@ -92,6 +92,28 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: windows-zip, path: dist/*.zip }
 
+  # ── Windows: .msi (per-user; downloads PHP + Composer at install) ─────────
+  # WiX only runs on Windows, so this takes the zip the job above built and
+  # wraps exactly that payload — the MSI and the zip cannot drift apart.
+  build-windows-msi:
+    name: Build Windows .msi
+    needs: build-windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7      # for tools/windows/msi only
+      - uses: actions/download-artifact@v8
+        with: { name: windows-zip, path: zip/ }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: "9.0.x" }
+      - name: Build the MSI
+        shell: pwsh
+        run: |
+          $v = if ($env:RELEASE_VERSION) { $env:RELEASE_VERSION } else { $env:GITHUB_REF_NAME.TrimStart('v') }
+          Expand-Archive -Path (Get-ChildItem zip/*.zip | Select-Object -First 1).FullName -DestinationPath payload
+          ./tools/windows/msi/build-msi.ps1 -Version $v -Payload payload/hkm-kernel-win -OutDir dist
+      - uses: actions/upload-artifact@v7
+        with: { name: windows-msi, path: dist/*.msi }
+
   # ── macOS: universal .app tarball (arm64 + x86_64), built ON LINUX ─────────
   build-macos:
     name: Build macOS .app
@@ -119,7 +141,7 @@ jobs:
   # ── Publish GitHub Release with all artifacts ─────────────────────────────
   release:
     name: Publish GitHub Release
-    needs: [build-linux, build-windows, build-macos]
+    needs: [build-linux, build-windows, build-windows-msi, build-macos]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7      # need CHANGELOG.md at the checked-out commit
@@ -150,6 +172,7 @@ jobs:
             artifacts/linux-tarball/*.tar.gz
             artifacts/linux-deb/*.deb
             artifacts/windows-zip/*.zip
+            artifacts/windows-msi/*.msi
             artifacts/macos-app/*.tar.gz
             artifacts/installer/install.sh
             artifacts/macos-installer/install-macos.sh

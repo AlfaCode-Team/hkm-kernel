@@ -54,29 +54,20 @@ pub fn chmod600(io: Io, path: []const u8) void {
 /// Locate an executable by walking PATH, returning the FIRST match — the one
 /// that would actually run. Null when it is nowhere on PATH.
 ///
-/// A name containing a '/' is treated as a path, not a PATH lookup, matching
-/// what execve itself does — so `HKM_PHP_BIN=/opt/php/bin/php` resolves to that
-/// file rather than being searched for as a filename.
+/// A name containing a path separator is treated as a path, not a PATH lookup,
+/// matching what execve itself does — so `HKM_PHP_BIN=/opt/php/bin/php` resolves
+/// to that file rather than being searched for as a filename.
+///
+/// On Windows the search follows cmd.exe instead: PATH is split on ';' (a ':'
+/// split cut every `C:\...` entry in two, so nothing was ever found), and a
+/// name is tried with each PATHEXT suffix, since `php` is php.exe there and
+/// `composer` is composer.bat.
 ///
 /// Lives here because `doctor` and `version` had grown a private copy each, and
 /// a third was about to appear in main.zig for the passthrough diagnostic.
 pub fn findOnPath(allocator: std.mem.Allocator, io: Io, env: *EnvMap, name: []const u8) ?[]const u8 {
-    if (name.len == 0) return null;
-
-    if (std.mem.indexOfScalar(u8, name, '/') != null) {
-        return if (fileExists(io, name)) name else null;
-    }
-
-    const path = env.get("PATH") orelse return null;
-    var it = std.mem.splitScalar(u8, path, ':');
-    while (it.next()) |entry| {
-        // POSIX: an EMPTY PATH element means the current directory. Skipping it
-        // made findOnPath disagree with the shell that resolved the command.
-        const dir = if (entry.len == 0) "." else entry;
-        const cand = std.fs.path.join(allocator, &.{ dir, name }) catch continue;
-        if (fileExists(io, cand)) return cand;
-    }
-    return null;
+    const search = PathSearch.fromEnv(env, io);
+    return search.first(allocator, name);
 }
 
 /// Whether an executable is runnable — `findOnPath` as a predicate.
@@ -87,16 +78,130 @@ pub fn onPath(allocator: std.mem.Allocator, io: Io, env: *EnvMap, name: []const 
 /// Every match for `name` on PATH, counted — used to detect one install
 /// shadowing another.
 pub fn countOnPath(allocator: std.mem.Allocator, io: Io, env: *EnvMap, name: []const u8) usize {
-    const path = env.get("PATH") orelse return 0;
-    var n: usize = 0;
-    var it = std.mem.splitScalar(u8, path, ':');
-    while (it.next()) |dir| {
-        if (dir.len == 0) continue;
-        const cand = std.fs.path.join(allocator, &.{ dir, name }) catch continue;
-        if (fileExists(io, cand)) n += 1;
-    }
-    return n;
+    const search = PathSearch.fromEnv(env, io);
+    return search.count(allocator, name);
 }
+
+/// Whether `dir` is itself an entry of PATH. On Windows the list is split on
+/// ';' and compared without regard to case or quotes, as cmd.exe reads it.
+pub fn dirOnPath(env: *EnvMap, dir: []const u8) bool {
+    const windows = @import("builtin").os.tag == .windows;
+    const path = env.get("PATH") orelse (if (windows) env.get("Path") else null) orelse return false;
+    return pathListHas(path, dir, windows);
+}
+
+fn pathListHas(path: []const u8, dir: []const u8, windows: bool) bool {
+    const want = trimSlash(dir);
+    var it = std.mem.splitScalar(u8, path, if (windows) ';' else ':');
+    while (it.next()) |raw| {
+        const entry = trimSlash(if (windows) std.mem.trim(u8, raw, "\" ") else raw);
+        if (if (windows) eqlIgnoreCase(entry, want) else std.mem.eql(u8, entry, want)) return true;
+    }
+    return false;
+}
+
+/// The PATH walk behind findOnPath / countOnPath, with the platform and the
+/// existence test as data so the Windows rules are testable on any host.
+const PathSearch = struct {
+    path: ?[]const u8,
+    windows: bool,
+    pathext: []const u8,
+    /// The real filesystem; null only in tests, which set `fake_exists`.
+    io: ?Io,
+    fake_exists: ?*const fn (path: []const u8) bool = null,
+
+    const default_pathext = ".COM;.EXE;.BAT;.CMD";
+
+    fn fromEnv(env: *EnvMap, io: Io) PathSearch {
+        const windows = @import("builtin").os.tag == .windows;
+        return .{
+            // Windows spells it "Path"; look the other spelling up in case the
+            // map's keys are case-sensitive.
+            .path = env.get("PATH") orelse if (windows) env.get("Path") else null,
+            .windows = windows,
+            .pathext = env.get("PATHEXT") orelse default_pathext,
+            .io = io,
+        };
+    }
+
+    fn exists(self: PathSearch, path: []const u8) bool {
+        if (self.fake_exists) |f| return f(path);
+        return fileExists(self.io.?, path);
+    }
+
+    fn looksLikePath(self: PathSearch, name: []const u8) bool {
+        if (std.mem.indexOfScalar(u8, name, '/') != null) return true;
+        return self.windows and std.mem.indexOfAny(u8, name, "\\:") != null;
+    }
+
+    /// The file `name` resolves to inside `dir` (or as a path, when dir is
+    /// null), or null.
+    fn resolveIn(self: PathSearch, allocator: std.mem.Allocator, dir: ?[]const u8, name: []const u8) ?[]const u8 {
+        const base = if (dir) |d| self.join(allocator, d, name) orelse return null else name;
+        if (!self.windows) return if (self.exists(base)) base else null;
+
+        // cmd.exe runs a name that already has an extension as given, and
+        // otherwise tries each PATHEXT suffix in order.
+        if (std.fs.path.extension(name).len != 0 and self.exists(base)) return base;
+        var exts = std.mem.splitScalar(u8, self.pathext, ';');
+        while (exts.next()) |ext| {
+            if (ext.len == 0) continue;
+            // PATHEXT is upper case; Windows paths are not case-sensitive, so
+            // the lower-case form finds the same file and reads as it is named.
+            const cand = std.mem.concat(allocator, u8, &.{ base, ext }) catch continue;
+            _ = std.ascii.lowerString(cand[base.len..], ext);
+            if (self.exists(cand)) return cand;
+        }
+        return null;
+    }
+
+    /// dir + name with the separator of the platform searched (not the
+    /// host's, so the Windows rules test the same on a Linux runner).
+    fn join(self: PathSearch, allocator: std.mem.Allocator, dir: []const u8, name: []const u8) ?[]const u8 {
+        const sep: []const u8 = if (self.windows) "\\" else "/";
+        const ends = dir.len != 0 and (dir[dir.len - 1] == '/' or (self.windows and dir[dir.len - 1] == '\\'));
+        return std.mem.concat(allocator, u8, &.{ dir, if (ends) "" else sep, name }) catch null;
+    }
+
+    fn dirs(self: PathSearch) std.mem.SplitIterator(u8, .scalar) {
+        return std.mem.splitScalar(u8, self.path orelse "", if (self.windows) ';' else ':');
+    }
+
+    fn dirOf(self: PathSearch, entry: []const u8) ?[]const u8 {
+        if (self.windows) {
+            // Windows PATH entries may be quoted; an empty one means nothing.
+            const d = std.mem.trim(u8, entry, "\" ");
+            return if (d.len == 0) null else d;
+        }
+        // POSIX: an EMPTY PATH element means the current directory. Skipping it
+        // made findOnPath disagree with the shell that resolved the command.
+        return if (entry.len == 0) "." else entry;
+    }
+
+    fn first(self: PathSearch, allocator: std.mem.Allocator, name: []const u8) ?[]const u8 {
+        if (name.len == 0) return null;
+        if (self.looksLikePath(name)) return self.resolveIn(allocator, null, name);
+        if (self.path == null) return null;
+        var it = self.dirs();
+        while (it.next()) |entry| {
+            const dir = self.dirOf(entry) orelse continue;
+            if (self.resolveIn(allocator, dir, name)) |found| return found;
+        }
+        return null;
+    }
+
+    fn count(self: PathSearch, allocator: std.mem.Allocator, name: []const u8) usize {
+        if (name.len == 0 or self.path == null) return 0;
+        var n: usize = 0;
+        var it = self.dirs();
+        while (it.next()) |entry| {
+            if (entry.len == 0) continue;
+            const dir = self.dirOf(entry) orelse continue;
+            if (self.resolveIn(allocator, dir, name) != null) n += 1;
+        }
+        return n;
+    }
+};
 
 /// The first argument that looks like a flag but is not in `known`, or null.
 ///
@@ -482,10 +587,12 @@ pub fn isInside(path: []const u8, root: []const u8) bool {
 // ── time ──────────────────────────────────────────────────────────────────────
 
 /// UTC timestamp prefix `YYYY_MM_DD_HHMMSS` for ordered filenames (migrations).
-pub fn timestampPrefix(allocator: std.mem.Allocator) ![]const u8 {
-    var ts: std.os.linux.timespec = undefined;
-    _ = std.os.linux.clock_gettime(.REALTIME, &ts);
-    const secs: u64 = @intCast(@max(ts.sec, 0));
+///
+/// Reads the clock through `io`: a raw Linux clock_gettime here crashed the
+/// command on Windows and macOS.
+pub fn timestampPrefix(allocator: std.mem.Allocator, io: Io) ![]const u8 {
+    const now = std.Io.Clock.real.now(io);
+    const secs: u64 = @intCast(@max(@divFloor(now.nanoseconds, std.time.ns_per_s), 0));
     const es = std.time.epoch.EpochSeconds{ .secs = secs };
     const day = es.getEpochDay();
     const yd = day.calculateYearDay();
@@ -599,4 +706,83 @@ test "unknownFlag stops at a -- separator so passthrough args are left alone" {
     const known = [_][]const u8{"--yes"};
     const args = [_][]const u8{ "--yes", "--", "--anything-goes", "-x" };
     try std.testing.expect(unknownFlag(&args, &known) == null);
+}
+
+fn fakeWindowsFs(path: []const u8) bool {
+    const files = [_][]const u8{
+        "C:\\php\\php.exe",
+        "C:\\Users\\me\\AppData\\Roaming\\Composer\\composer.bat",
+        "C:\\Program Files\\Git\\cmd\\git.exe",
+        "D:\\tools\\php.exe",
+    };
+    for (files) |f| if (std.mem.eql(u8, path, f)) return true;
+    return false;
+}
+
+fn windowsSearch(path: []const u8) PathSearch {
+    return .{
+        .path = path,
+        .windows = true,
+        .pathext = PathSearch.default_pathext,
+        .io = null,
+        .fake_exists = fakeWindowsFs,
+    };
+}
+
+test "windows PATH is split on ';' so a drive letter does not cut an entry in two" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const s = windowsSearch("C:\\Windows\\system32;C:\\php;C:\\Program Files\\Git\\cmd");
+    try std.testing.expectEqualStrings("C:\\php\\php.exe", s.first(arena.allocator(), "php").?);
+    try std.testing.expectEqualStrings("C:\\Program Files\\Git\\cmd\\git.exe", s.first(arena.allocator(), "git").?);
+}
+
+test "windows tries the PATHEXT suffixes: composer is composer.bat" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const s = windowsSearch("C:\\Users\\me\\AppData\\Roaming\\Composer");
+    try std.testing.expectEqualStrings("C:\\Users\\me\\AppData\\Roaming\\Composer\\composer.bat", s.first(arena.allocator(), "composer").?);
+    try std.testing.expect(s.first(arena.allocator(), "node") == null);
+}
+
+test "windows accepts a name that already has its extension, and a quoted PATH entry" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const s = windowsSearch("\"C:\\php\"");
+    try std.testing.expectEqualStrings("C:\\php\\php.exe", s.first(arena.allocator(), "php.exe").?);
+}
+
+test "windows treats a drive path as a path, not a PATH lookup" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const s = windowsSearch("");
+    try std.testing.expectEqualStrings("D:\\tools\\php.exe", s.first(arena.allocator(), "D:\\tools\\php").?);
+}
+
+test "windows counts every PATH entry that holds the program" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const s = windowsSearch("C:\\php;;D:\\tools;C:\\Windows");
+    try std.testing.expectEqual(@as(usize, 2), s.count(arena.allocator(), "php"));
+}
+
+fn fakePosixFs(path: []const u8) bool {
+    return std.mem.eql(u8, path, "/usr/bin/php");
+}
+
+test "posix PATH is still split on ':' and names are taken as given" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const s: PathSearch = .{ .path = "/bin:/usr/bin", .windows = false, .pathext = "", .io = null, .fake_exists = fakePosixFs };
+    try std.testing.expectEqualStrings("/usr/bin/php", s.first(arena.allocator(), "php").?);
+    try std.testing.expect(s.first(arena.allocator(), "php.exe") == null);
+}
+
+test "dirOnPath reads a windows Path list: ';', any case, quotes, trailing slash" {
+    const p = "C:\\Windows;\"C:\\hkm\\\";D:\\Tools";
+    try std.testing.expect(pathListHas(p, "c:\\HKM", true));
+    try std.testing.expect(pathListHas(p, "D:\\Tools\\", true));
+    try std.testing.expect(!pathListHas(p, "C:", true));
+    try std.testing.expect(pathListHas("/usr/bin:/opt/hkm/", "/opt/hkm", false));
+    try std.testing.expect(!pathListHas("/usr/bin:/opt/hkm", "/OPT/HKM", false));
 }

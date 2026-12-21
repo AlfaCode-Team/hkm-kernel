@@ -272,35 +272,13 @@ if [[ "$want" == all || "$want" == windows ]]; then
   stage_kernel "$B/$KERNEL_DIRNAME"
   cp "$DIST/_zig/win/bin/hkm.exe"        "$B/hkm.exe"
   cp "$DIST/_zig/win/bin/hkm-config.exe" "$B/hkm-config.exe"
-  # Windows composer helper (vendor/ is not bundled — resolved on the target).
-  cat > "$B/hkm-kernel/install.bat" <<'EOF'
-@echo off
-REM Resolve PHP dependencies for the HKM kernel (vendor/ is not shipped).
-cd /d "%~dp0"
-where composer >nul 2>nul
-if %errorlevel%==0 (
-  set COMPOSER_ALLOW_SUPERUSER=1
-  composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
-) else (
-  php -r "copy('https://getcomposer.org/installer','composer-setup.php');"
-  php composer-setup.php --quiet
-  del composer-setup.php
-  php composer.phar install --no-dev --optimize-autoloader --no-interaction --prefer-dist
-)
-echo Done. Verify with:  hkm doctor
-EOF
-  cat > "$B/INSTALL.txt" <<'EOF'
-HKM Kernel — Windows
-====================
-1. Extract this folder to C:\hkm  (or any path).
-2. Install PHP 8.4 (winget install PHP.PHP) and Composer, open a new terminal.
-3. Resolve dependencies (vendor/ is NOT bundled):
-       cd C:\hkm\hkm-kernel
-       install.bat
-4. setx HKM_KERNEL_HOME C:\hkm\hkm-kernel
-5. Add the folder containing hkm.exe to your PATH.
-6. Verify:  hkm doctor
-EOF
+  # Windows installer (vendor/ is not bundled — resolved on the target). The
+  # sources live in tools/windows/; they ship with CRLF endings because cmd.exe
+  # misparses a .bat with bare LF endings (labels, goto, parenthesised blocks).
+  to_crlf() { sed -e 's/\r$//' -e 's/$/\r/' "$1" > "$2"; }
+  to_crlf "$TOOLS/windows/install.bat"  "$B/$KERNEL_DIRNAME/install.bat"
+  to_crlf "$TOOLS/windows/INSTALL.txt"  "$B/INSTALL.txt"
+  cp "$TOOLS/windows/install-php-check.php" "$B/$KERNEL_DIRNAME/install-php-check.php"
   ( cd "$DIST" && zip -qr "hkm-kernel-${VERSION}-windows-x86_64.zip" hkm-kernel-win )
   say "wrote $DIST/hkm-kernel-${VERSION}-windows-x86_64.zip"
 fi

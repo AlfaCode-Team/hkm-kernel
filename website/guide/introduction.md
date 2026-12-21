@@ -82,7 +82,7 @@ HKM is under **active development**. The architecture and core plugins are in da
 
 - The GDA kernel (boot, security, DI, HTTP/CLI/Worker pipelines, events, ports)
 - The five access rules, enforced at runtime
-- Native distribution (`hkm` launcher, Zig-built, published as `.deb`, macOS `.app`, Windows `.zip`)
+- Native distribution (`hkm` launcher, Zig-built, published as `.deb`, macOS `.app`, Windows `.msi` and `.zip`)
 - Forty-plus first-party plugins covering auth, users, tenancy, OAuth2, mail, storage, session, validation, and more
 - Multi-project, multi-tenant hosting with domain-based routing
 - Multi-driver database engine (MySQL, PostgreSQL, SQLite, SQL Server) with LetMigrate migrations

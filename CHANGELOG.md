@@ -4,6 +4,119 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [1.22.5] - 2026-12-22
+
+### Added
+
+- **The Windows installers turn on the optional PHP extensions too.** The
+  `.msi` and `install.bat` enabled only what the kernel requires, so
+  `hkm doctor` listed gd, intl, sodium, opcache and redis as absent on a fresh
+  install. `install-php-check.php` now turns on gd, intl, sodium and
+  `zend_extension=opcache` (all shipped in the official PHP zip) and, with the
+  new `--redis` step, downloads `php_redis.dll` built for that exact PHP from
+  PHP's Windows PECL builds, proves it loads in a fresh process, and backs it
+  out if it does not. That step never fails an install (`HKM_SKIP_REDIS=1`
+  skips it). An upgrade turns them on in an existing install's `php.ini` too.
+- `hkm doctor` says swoole and openswoole are not available on native Windows
+  (use WSL or Docker) instead of listing them as merely absent.
+
+### Fixed
+
+- **`hkm doctor` showed Linux install paths on Windows**: `/opt/hkm-kernel` as
+  the system scope and "(no HOME — user scope unresolvable)" as the user one,
+  on a machine whose `.msi` install was working. Windows now has its own
+  layout: the user scope is `%LOCALAPPDATA%\Programs\HKM\hkm-kernel` (the
+  `.msi`'s, `hkm.exe` beside it; `HKM_PREFIX` still moves it) and the system
+  scope `%ProgramFiles%\HKM\hkm-kernel`. The home folder falls back to
+  `%USERPROFILE%`, so `config.env` resolves too, and scope matching ignores
+  case and slash direction. `hkm upgrade` and `hkm uninstall` use the same
+  paths.
+
+### CI
+
+- **Every pull request now builds the Windows `.msi` and installs it.** The
+  MSI used to be built only by the release, after a merge, where a failure
+  stops the whole release. CI's new `Windows bundle` and `Windows MSI (build +
+  install)` jobs build it the same way, install it silently on a Windows
+  runner (so `setup-runtime.ps1` really downloads PHP, turns on the extensions
+  and installs Composer), run `hkm --version` and `hkm doctor`, check the
+  extensions are loaded, and uninstall it again.
+
+## [1.22.4] - 2026-12-21
+
+### Fixed
+
+- **`hkm` output was garbled in a Windows console**: the banner's block
+  letters, the `│ ┌ └` gutter and `→ ✓ ▲` came out as `ΓûêΓûê`, `Γöé` and the
+  like. hkm writes UTF-8, and a Windows console decodes output with its OEM
+  code page (437, 850, …). `hkm` and `hkm-config` now switch the console to
+  UTF-8 for as long as they run — the PHP CLI they hand off to included — and
+  put the original code page back on exit, since it belongs to the console
+  window and would otherwise change every later program's output there. They
+  also turn on ANSI processing for the console, and fall back to plain output
+  where it cannot be turned on, instead of printing colour codes as text.
+  (`tools/src/lib/winconsole.zig`)
+
+## [1.22.3] - 2026-12-21
+
+### Fixed
+
+- **Every `hkm` command crashed in a Windows terminal without printing
+  anything**, `hkm --version` included. The width of the terminal was read
+  with the LINUX `ioctl` syscall on every OS; on Windows that raw syscall is an
+  access violation (0xC0000005), and a release build dies from it silently.
+  It only runs when stdout is a real terminal, which is why redirected output,
+  CI and the test suite never reached it. The width now comes from
+  `GetConsoleScreenBufferInfo` on Windows, libc `ioctl` on macOS and the BSDs,
+  the syscall on Linux, and 80 columns anywhere it cannot be asked. The same
+  bug affected macOS, where the raw Linux syscall is equally wrong.
+- **`hkm plugins make migration` crashed on Windows and macOS** for the same
+  reason: the migration's timestamp came from a raw Linux `clock_gettime`. It
+  now reads the clock through `std.Io`.
+
+## [1.22.2] - 2026-12-21
+
+### Security
+
+- **Locked dependencies moved past the advisories published on 2026-12-16**,
+  which had turned `composer audit` red: `symfony/mime` and
+  `symfony/http-foundation` 8.1.15 (still on the 8.1 line),
+  `symfony/expression-language` 7.4.27, `guzzlehttp/guzzle` 7.19.1,
+  `guzzlehttp/psr7` 2.13.8, `mtdowling/jmespath.php` 2.11.0, and (dev only)
+  `composer/composer` 2.11.4. Only these and the dependencies they require
+  were updated (`--minimal-changes`).
+
+### Added
+
+- **A Windows `.msi`** (`hkm-kernel-<v>-windows-x64.msi`), built by the new
+  `build-windows-msi` release job from the same payload as the zip. Per-user, no
+  admin: it installs into `%LOCALAPPDATA%\Programs\HKM`, downloads a private
+  PHP 8.4 and Composer, writes `php.ini` with the extensions the kernel needs,
+  runs `composer install`, and puts `hkm`, `php` and `composer` on the user
+  `PATH` with `HKM_PHP_BIN` pointing at that PHP. Uninstall removes all of it
+  except the project registry. Sources in `tools/windows/msi/`.
+
+### Fixed
+
+- **The Windows zip could not be installed.**
+  - `composer install` always failed on Windows: the `post-install-cmd` hook
+    was `git config core.hooksPath .githooks || true`, and `cmd.exe` has no
+    `true`. The hook is now a `@php -r` one-liner that only runs in a git
+    checkout.
+  - `install.bat` shipped with LF line endings, ran `composer` (a `.bat`)
+    without `call`, never checked for PHP, and left a fresh PHP zip with no
+    `php.ini` — so openssl, curl, mbstring, fileinfo and zip were all off. It
+    now checks PHP 8.4.1+, creates or fixes `php.ini` (`install-php-check.php`),
+    stops with a clear message on every failure, pauses when double-clicked,
+    and adds `hkm` to the user `PATH`. It ships with CRLF endings.
+- **`hkm doctor` on Windows reported PHP, Composer and git as missing** and
+  `hkm` as not on PATH. PATH was split on `:` — which cuts every `C:\...` entry
+  in two — and names were never tried with the PATHEXT suffixes (`php.exe`,
+  `composer.bat`). Both are fixed in `findOnPath`, `countOnPath` and
+  `dirOnPath`, and the PATH advice no longer suggests a bash `export` there.
+
 ## [1.22.1] - 2026-11-14
 
 ### Fixed

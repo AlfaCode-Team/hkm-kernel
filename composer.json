@@ -127,10 +127,10 @@
     "prefer-stable": true,
     "scripts": {
         "post-install-cmd": [
-            "git config core.hooksPath .githooks || true"
+            "@php -r \"if (file_exists('.git')) { passthru('git config core.hooksPath .githooks'); }\""
         ],
         "post-update-cmd": [
-            "git config core.hooksPath .githooks || true"
+            "@php -r \"if (file_exists('.git')) { passthru('git config core.hooksPath .githooks'); }\""
         ]
     },
     "extra": {
