@@ -1,0 +1,28 @@
+HKM Kernel - Windows
+====================
+
+1. Extract this zip to C:\hkm (or any folder). It holds hkm.exe and hkm-kernel\.
+
+2. Install PHP 8.4 (64-bit), one of:
+     - the "VS17 x64 Non Thread Safe" zip from https://windows.php.net/download/,
+       extracted to C:\php, with C:\php added to PATH
+     - choco install php
+     - winget install PHP.PHP.8.4
+   Then open a NEW terminal so PATH is fresh. Composer is optional: install.bat
+   downloads it when it is missing.
+
+3. Run the installer (double-click it, or from a terminal):
+       C:\hkm\hkm-kernel\install.bat
+   It checks PHP, creates or updates php.ini to turn on the extensions the
+   kernel needs (openssl, curl, mbstring, fileinfo, zip, a PDO driver),
+   installs the PHP dependencies (vendor\ is not in the zip), and adds the
+   folder holding hkm.exe to your user PATH (skip that with --no-path).
+   If PHP lives under C:\Program Files, run it from an administrator terminal
+   so it can write php.ini.
+
+4. Open a NEW terminal and verify:
+       hkm doctor
+
+hkm.exe finds hkm-kernel\ next to itself: no HKM_KERNEL_HOME is needed. Do not
+set one - it overrides that lookup and keeps pointing at this folder after you
+move or upgrade the install.

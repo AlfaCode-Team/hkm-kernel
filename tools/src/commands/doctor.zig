@@ -63,12 +63,7 @@ const findOnPath = util.findOnPath;
 const countOnPath = util.countOnPath;
 
 fn dirOnPath(env: *EnvMap, dir: []const u8) bool {
-    const path = env.get("PATH") orelse return false;
-    var it = std.mem.splitScalar(u8, path, ':');
-    while (it.next()) |entry| {
-        if (std.mem.eql(u8, util.trimSlash(entry), util.trimSlash(dir))) return true;
-    }
-    return false;
+    return util.dirOnPath(env, dir);
 }
 
 /// Whether an `hkm` found on PATH is a WRAPPER SCRIPT that execs the launcher
@@ -88,7 +83,7 @@ fn dirOnPath(env: *EnvMap, dir: []const u8) bool {
 /// is version-scoped, so following it breaks at the next `brew upgrade`.
 fn wrapperOnPathTargets(allocator: std.mem.Allocator, io: Io, env: *EnvMap, own_dir: []const u8) bool {
     const on_path = findOnPath(allocator, io, env, "hkm") orelse return false;
-    const own_exe = std.fs.path.join(allocator, &.{ own_dir, "hkm" }) catch return false;
+    const own_exe = std.fs.path.join(allocator, &.{ own_dir, install_scope.launcher_name }) catch return false;
     return util.leadsTo(allocator, io, on_path, own_exe);
 }
 
@@ -171,7 +166,10 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
             prompt.item("on PATH", "yes — via a wrapper script earlier on PATH");
         } else {
             prompt.item("on PATH", "NO — `hkm` will not be found in a new shell");
-            rep.hint(try std.fmt.allocPrint(allocator, "add to PATH: export PATH=\"{s}:$PATH\"", .{d}));
+            rep.hint(if (builtin.os.tag == .windows)
+                try std.fmt.allocPrint(allocator, "add to PATH: run hkm-kernel\\install.bat, or add {s} to your user Path and open a new terminal", .{d})
+            else
+                try std.fmt.allocPrint(allocator, "add to PATH: export PATH=\"{s}:$PATH\"", .{d}));
         }
     } else |_| {
         prompt.item("this binary", "unknown");
@@ -184,7 +182,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         const first = findOnPath(allocator, io, env, "hkm") orelse "?";
         prompt.item("copies on PATH", try std.fmt.allocPrint(allocator, "{d} — first is {s}", .{ n_hkm, first }));
         if (own_dir) |d| {
-            const own_exe = try std.fs.path.join(allocator, &.{ d, "hkm" });
+            const own_exe = try std.fs.path.join(allocator, &.{ d, install_scope.launcher_name });
             if (!util.leadsTo(allocator, io, first, own_exe)) {
                 prompt.warn("another hkm earlier on PATH shadows this one.");
                 rep.hint("remove the system copy (sudo apt remove hkm-kernel) or reorder PATH");
