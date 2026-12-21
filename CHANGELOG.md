@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.3] - 2026-12-21
+
+### Fixed
+
+- **Every `hkm` command crashed in a Windows terminal without printing
+  anything**, `hkm --version` included. The width of the terminal was read
+  with the LINUX `ioctl` syscall on every OS; on Windows that raw syscall is an
+  access violation (0xC0000005), and a release build dies from it silently.
+  It only runs when stdout is a real terminal, which is why redirected output,
+  CI and the test suite never reached it. The width now comes from
+  `GetConsoleScreenBufferInfo` on Windows, libc `ioctl` on macOS and the BSDs,
+  the syscall on Linux, and 80 columns anywhere it cannot be asked. The same
+  bug affected macOS, where the raw Linux syscall is equally wrong.
+- **`hkm plugins make migration` crashed on Windows and macOS** for the same
+  reason: the migration's timestamp came from a raw Linux `clock_gettime`. It
+  now reads the clock through `std.Io`.
+
 ## [1.22.2] - 2026-12-21
 
 ### Security

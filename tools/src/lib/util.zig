@@ -587,10 +587,12 @@ pub fn isInside(path: []const u8, root: []const u8) bool {
 // ── time ──────────────────────────────────────────────────────────────────────
 
 /// UTC timestamp prefix `YYYY_MM_DD_HHMMSS` for ordered filenames (migrations).
-pub fn timestampPrefix(allocator: std.mem.Allocator) ![]const u8 {
-    var ts: std.os.linux.timespec = undefined;
-    _ = std.os.linux.clock_gettime(.REALTIME, &ts);
-    const secs: u64 = @intCast(@max(ts.sec, 0));
+///
+/// Reads the clock through `io`: a raw Linux clock_gettime here crashed the
+/// command on Windows and macOS.
+pub fn timestampPrefix(allocator: std.mem.Allocator, io: Io) ![]const u8 {
+    const now = std.Io.Clock.real.now(io);
+    const secs: u64 = @intCast(@max(@divFloor(now.nanoseconds, std.time.ns_per_s), 0));
     const es = std.time.epoch.EpochSeconds{ .secs = secs };
     const day = es.getEpochDay();
     const yd = day.calculateYearDay();
