@@ -36,6 +36,9 @@ final class ErrorMappingTest extends TestCase
     {
         yield 'validation'      => [new ValidationException(['email' => 'Required.']), 422, ErrorClassifier::INFO];
         yield 'domain'          => [new DomainException('Invoice already issued'), 422, ErrorClassifier::INFO];
+        // PHP's own, on identical terms: a Domain layer may import nothing
+        // outside Domain/, so this is the only exception it can throw.
+        yield 'php domain'      => [new \DomainException('Settle the fee at the cashier'), 422, ErrorClassifier::INFO];
         yield 'service'         => [new ServiceException('invoice.create.failed'), 422, ErrorClassifier::WARNING];
         yield 'security 401'    => [new SecurityException('No token', code: 401), 401, ErrorClassifier::WARNING];
         yield 'security other'  => [new SecurityException('Nope'), 403, ErrorClassifier::WARNING];
@@ -58,6 +61,7 @@ final class ErrorMappingTest extends TestCase
     public static function legacyCases(): iterable
     {
         yield 'domain'          => [new DomainException('Invoice already issued'), 500, ErrorClassifier::INFO];
+        yield 'php domain'      => [new \DomainException('Settle the fee at the cashier'), 500, ErrorClassifier::INFO];
         yield 'optimistic lock' => [new OptimisticLockException('Stale version'), 500, ErrorClassifier::CRITICAL];
         yield 'lock timeout'    => [LockTimeoutException::for('invoice:7', 10), 500, ErrorClassifier::CRITICAL];
         // Unchanged by the flag — it restores old codes, it does not add new ones.
@@ -107,6 +111,33 @@ final class ErrorMappingTest extends TestCase
 
         self::assertStringNotContainsString($internal, $body);
         self::assertStringContainsString('"message":"', $body);
+    }
+
+    /**
+     * A domain refusal's MESSAGE reaches the client with APP_DEBUG off.
+     *
+     * This is the half of the bug that only production saw. The status was
+     * visibly wrong everywhere (500 for "settle the fee at the cashier"), but
+     * the message was replaced by "An internal error occurred" only once debug
+     * was off — so a screen built against the real sentence looked right in
+     * development and said nothing useful to the person in front of the desk.
+     */
+    public function testAPhpDomainExceptionKeepsItsMessageWithDebugOff(): void
+    {
+        $previous = $_ENV['APP_DEBUG'] ?? null;
+        unset($_ENV['APP_DEBUG']);
+
+        try {
+            $body = $this->responseFor(new \DomainException('Settle the fee at the cashier'))->body();
+        } finally {
+            if ($previous !== null) {
+                $_ENV['APP_DEBUG'] = $previous;
+            }
+        }
+
+        self::assertStringContainsString('Settle the fee at the cashier', $body);
+        self::assertStringNotContainsString('An internal error occurred', $body);
+        self::assertStringContainsString('"code":"domain_rule"', $body);
     }
 
     public function testAnHttpStatusAwareExceptionDeclaresItsOwnStatus(): void
