@@ -29,6 +29,14 @@ const install_scope = @import("lib/install_scope.zig");
 const kernel = @import("lib/kernel.zig");
 const userconfig = @import("lib/userconfig.zig");
 const prompt = @import("lib/prompt.zig");
+const winconsole = @import("lib/winconsole.zig");
+
+/// Every way out of hkm-config: puts the Windows console's code page back
+/// first (see lib/winconsole.zig) - std.process.exit runs no defers.
+fn exit(code: u8) noreturn {
+    winconsole.leave();
+    std.process.exit(code);
+}
 const util = @import("lib/util.zig");
 
 const Io = std.Io;
@@ -49,6 +57,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     // Bind the output streams before anything prints — same contract as the
     // hkm launcher: results to stdout, diagnostics to stderr, colour only when
     // the destination is a terminal.
+    winconsole.enter();
     prompt.init(io, &env);
 
     // Make already-saved config visible to resolution below.
@@ -60,7 +69,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     if (std.mem.eql(u8, action, "print")) {
         const p = (try userconfig.path(allocator, &env)) orelse {
             prompt.err("cannot resolve config path (no HOME).");
-            std.process.exit(1);
+            exit(1);
         };
         prompt.section("Config file");
         prompt.item("path", p);
@@ -91,7 +100,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
         const p = util.trimSlash(args[2]);
         if (!kernel.isKernelDir(io, p)) {
             prompt.err("that path is not a kernel checkout (no composer.json).");
-            std.process.exit(1);
+            exit(1);
         }
         prompt.muted("use `hkm <command> --dev` to target it.");
         setKey(allocator, io, &env, "HKM_DEV_HOME", p);
@@ -100,7 +109,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
         if (args.len < 3) return usage();
         const removed = userconfig.unset(allocator, io, &env, args[2]) catch |e| {
             prompt.err(@errorName(e));
-            std.process.exit(1);
+            exit(1);
         };
         if (removed) {
             prompt.ok(try std.fmt.allocPrint(allocator, "{s} removed.", .{args[2]}));
@@ -111,7 +120,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
         return;
     }
     if (std.mem.eql(u8, action, "check") or std.mem.eql(u8, action, "configure")) {
-        std.process.exit(try runCheck(allocator, io, &env));
+        exit(try runCheck(allocator, io, &env));
     }
 
     usage();
@@ -131,10 +140,10 @@ fn setKey(allocator: std.mem.Allocator, io: Io, env: *EnvMap, key: []const u8, v
             "could not save the setting.");
         prompt.item("config file", where);
         prompt.item("check", "that its directory exists and you can write to it");
-        std.process.exit(1);
+        exit(1);
     };
     prompt.ok(std.fmt.allocPrint(allocator, "{s} saved.", .{key}) catch "saved.");
-    std.process.exit(0);
+    exit(0);
 }
 
 fn usage() void {

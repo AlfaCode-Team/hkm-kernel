@@ -29,6 +29,7 @@
 //! that stream is not a terminal.
 
 const std = @import("std");
+const winconsole = @import("winconsole.zig");
 const Io = std.Io;
 const EnvMap = std.process.Environ.Map;
 
@@ -90,8 +91,10 @@ pub fn init(io: Io, env: *EnvMap) void {
     const so_tty = so.isTty(io) catch false;
     const se_tty = se.isTty(io) catch false;
 
-    color_out = color_choice orelse (so_tty and !no_color and !dumb);
-    color_err = color_choice orelse (se_tty and !no_color and !dumb);
+    // winconsole.vt_*: a Windows console that could not be switched to ANSI
+    // would print every colour code as literal text.
+    color_out = color_choice orelse (so_tty and !no_color and !dumb and winconsole.vt_out);
+    color_err = color_choice orelse (se_tty and !no_color and !dumb and winconsole.vt_err);
     out_cols = if (so_tty) termCols() else null;
 }
 

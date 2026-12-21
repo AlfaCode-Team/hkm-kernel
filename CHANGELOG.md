@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.4] - 2026-12-21
+
+### Fixed
+
+- **`hkm` output was garbled in a Windows console**: the banner's block
+  letters, the `│ ┌ └` gutter and `→ ✓ ▲` came out as `ΓûêΓûê`, `Γöé` and the
+  like. hkm writes UTF-8, and a Windows console decodes output with its OEM
+  code page (437, 850, …). `hkm` and `hkm-config` now switch the console to
+  UTF-8 for as long as they run — the PHP CLI they hand off to included — and
+  put the original code page back on exit, since it belongs to the console
+  window and would otherwise change every later program's output there. They
+  also turn on ANSI processing for the console, and fall back to plain output
+  where it cannot be turned on, instead of printing colour codes as text.
+  (`tools/src/lib/winconsole.zig`)
+
 ## [1.22.3] - 2026-12-21
 
 ### Fixed
