@@ -25,17 +25,21 @@
     <DefineConstants>PayloadDir=$(PayloadDir);Version=$(Version)</DefineConstants>
 
     <!--
-      ICE38/ICE64/ICE91 - a PER-USER install under %LOCALAPPDATA%. ICE38 wants
-              every component there keyed on HKCU, but the payload is harvested
-              with <Files> and each harvested component is keyed on its file. The
-              install is per-user by construction (Scope="perUser"), so there is
-              no other user's profile for that keying to go wrong in.
+      ICE38/ICE64/ICE91 - a per-user install lands under %LOCALAPPDATA%. ICE38
+              wants every component there keyed on HKCU, but the payload is
+              harvested with <Files> and each harvested component is keyed on
+              its file. A per-user install has no other user's profile for that
+              keying to go wrong in, and a per-machine one is in Program Files.
       ICE60 - harvested files without a Language (PHP sources, the launcher);
               only matters for patching, and this ships whole versions.
       ICE61 - AllowSameVersionUpgrades is deliberate, so a rebuilt MSI of the
               same version can repair an install.
+      ICE105 - the package is dual-purpose (Scope="perUserOrMachine"), and
+              ICE105 judges it as per-user only: the HKLM key and the
+              no-impersonate actions it flags belong to the per-machine
+              half, and are conditioned so a per-user install never runs them.
     -->
-    <SuppressIces>ICE38;ICE64;ICE91;ICE60;ICE61</SuppressIces>
+    <SuppressIces>ICE38;ICE64;ICE91;ICE60;ICE61;ICE105</SuppressIces>
   </PropertyGroup>
 
   <ItemGroup>

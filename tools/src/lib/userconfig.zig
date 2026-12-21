@@ -1,4 +1,5 @@
-//! Persistent user config for the hkm launcher: `~/.config/hkm/config.env`.
+//! Persistent user config for the hkm launcher: `~/.config/hkm/config.env`
+//! (`%LOCALAPPDATA%\HKM\config.env` on Windows).
 //!
 //! A tiny KEY=VALUE file (e.g. HKM_KERNEL_HOME=/opt/hkm-kernel). The launcher
 //! LOADS it into the environment at startup, so values written by `hkm-config`
@@ -7,11 +8,60 @@
 
 const std = @import("std");
 const util = @import("util.zig");
+const install_scope = @import("install_scope.zig");
 const Io = std.Io;
 const EnvMap = std.process.Environ.Map;
 const Dir = std.Io.Dir;
 
-/// Absolute path to the config file, honouring XDG_CONFIG_HOME then HOME.
+const on_windows = @import("builtin").os.tag == .windows;
+
+/// hkm's own per-user folder on Windows: `%LOCALAPPDATA%\HKM`.
+///
+/// Holds config.env and the `data\` registry. Deliberately NOT inside the
+/// program folder (`%LOCALAPPDATA%\Programs\HKM`), so uninstalling or
+/// reinstalling hkm never touches the user's settings or project list.
+pub fn windowsAppDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
+    const local = env.get("LOCALAPPDATA") orelse return null;
+    if (local.len == 0) return null;
+    return std.fs.path.join(allocator, &.{ util.trimSlash(local), "HKM" }) catch null;
+}
+
+/// The directory holding config.env: `$XDG_CONFIG_HOME/hkm`, else
+/// `%LOCALAPPDATA%\HKM` on Windows, else `~/.config/hkm`.
+///
+/// Does not apply the SUDO_USER redirect `path()` makes; uninstall only needs
+/// the directory of the invoking user, which homeDir already resolves.
+pub fn configDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
+    if (env.get("XDG_CONFIG_HOME")) |x| {
+        if (x.len > 0) return std.fs.path.join(allocator, &.{ util.trimSlash(x), "hkm" }) catch null;
+    }
+    if (on_windows) {
+        if (windowsAppDir(allocator, env)) |d| return d;
+    }
+    const home = install_scope.homeDir(allocator, env) orelse return null;
+    return std.fs.path.join(allocator, &.{ home, ".config", "hkm" }) catch null;
+}
+
+/// Where `hkm-config check` puts the persistent registry (projects.json +
+/// platform.json) when HKM_USERDATA_DIR is not set: `$XDG_DATA_HOME/hkm`, else
+/// `%LOCALAPPDATA%\HKM\data` on Windows, else `~/.local/share/hkm`.
+///
+/// One definition, shared by hkm-config (which creates it) and uninstall
+/// (which must preserve it), so the two cannot disagree.
+pub fn defaultDataDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
+    if (env.get("XDG_DATA_HOME")) |x| {
+        if (x.len > 0) return std.fs.path.join(allocator, &.{ util.trimSlash(x), "hkm" }) catch null;
+    }
+    if (on_windows) {
+        if (windowsAppDir(allocator, env)) |d| return std.fs.path.join(allocator, &.{ d, "data" }) catch null;
+    }
+    // install_scope.homeDir, not env HOME: under `sudo` HOME is root's.
+    const home = install_scope.homeDir(allocator, env) orelse return null;
+    return std.fs.path.join(allocator, &.{ home, ".local", "share", "hkm" }) catch null;
+}
+
+/// Absolute path to the config file, honouring XDG_CONFIG_HOME then HOME
+/// (`%LOCALAPPDATA%\HKM\config.env` on Windows).
 ///
 /// Under `sudo`, HOME is root's (/root) but the config was written by the
 /// invoking user — so `sudo hkm --dev` would otherwise lose HKM_DEV_HOME and
@@ -19,25 +69,92 @@ const Dir = std.Io.Dir;
 /// that user's home instead, so a privileged run (e.g. editing /etc/hosts) still
 /// sees the same configuration as a normal run.
 pub fn path(allocator: std.mem.Allocator, env: *EnvMap) !?[]const u8 {
-    if (env.get("SUDO_USER")) |user| {
-        if (util.sudoUserHome(allocator, user)) |h| {
-            return try std.fmt.allocPrint(allocator, "{s}/.config/hkm/config.env", .{h});
+    if (!on_windows) {
+        if (env.get("SUDO_USER")) |user| {
+            if (util.sudoUserHome(allocator, user)) |h| {
+                return try std.fmt.allocPrint(allocator, "{s}/.config/hkm/config.env", .{h});
+            }
         }
     }
-    if (env.get("XDG_CONFIG_HOME")) |x| {
-        if (x.len > 0) return try std.fmt.allocPrint(allocator, "{s}/hkm/config.env", .{x});
-    }
-    if (env.get("HOME")) |home| {
-        if (home.len > 0) return try std.fmt.allocPrint(allocator, "{s}/.config/hkm/config.env", .{home});
-    }
-    // Windows has no HOME: the same file under %USERPROFILE%, the folder
-    // install_scope.homeDir() also falls back to.
-    if (@import("builtin").os.tag == .windows) {
-        if (env.get("USERPROFILE")) |home| {
-            if (home.len > 0) return try std.fs.path.join(allocator, &.{ home, ".config", "hkm", "config.env" });
+    const dir = configDir(allocator, env) orelse return null;
+    return try std.fs.path.join(allocator, &.{ dir, "config.env" });
+}
+
+/// Move a pre-1.22.6 Windows config to `%LOCALAPPDATA%\HKM`. Runs at most once.
+///
+/// Up to 1.22.5 the Windows launcher used the Linux layout under the home
+/// folder: `%USERPROFILE%\.config\hkm\config.env`, and `hkm-config check`
+/// pinned the registry at `%USERPROFILE%\.local\share\hkm`. When the new
+/// config file does not exist yet but the old one does, this moves it - and,
+/// if it pins the registry at that old default, moves projects.json and
+/// platform.json to `%LOCALAPPDATA%\HKM\data` and repoints the pin.
+///
+/// Best-effort and conservative: a registry file that cannot be moved leaves
+/// the pin at the old folder (which still works), and the old config is only
+/// deleted after the new one is written.
+pub fn migrateLegacyWindows(allocator: std.mem.Allocator, io: Io, env: *EnvMap) void {
+    if (!on_windows) return;
+    if (env.get("XDG_CONFIG_HOME")) |x| if (x.len > 0) return;
+
+    const app = windowsAppDir(allocator, env) orelse return;
+    const new_cfg = std.fs.path.join(allocator, &.{ app, "config.env" }) catch return;
+    if (util.fileExists(io, new_cfg)) return;
+
+    const home = env.get("USERPROFILE") orelse env.get("HOME") orelse return;
+    if (home.len == 0) return;
+    const old_cfg_dir = std.fs.path.join(allocator, &.{ home, ".config", "hkm" }) catch return;
+    const old_cfg = std.fs.path.join(allocator, &.{ old_cfg_dir, "config.env" }) catch return;
+    const cwd = Dir.cwd();
+    const content = cwd.readFileAlloc(io, old_cfg, allocator, .limited(64 * 1024)) catch return;
+
+    const old_data = std.fs.path.join(allocator, &.{ home, ".local", "share", "hkm" }) catch return;
+    const new_data = std.fs.path.join(allocator, &.{ app, "data" }) catch return;
+
+    cwd.createDirPath(io, app) catch return;
+
+    var out: std.ArrayList(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, content, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, "\r");
+        if (line.len == 0) continue;
+        if (std.mem.indexOfScalar(u8, line, '=')) |eq| {
+            const key = std.mem.trim(u8, line[0..eq], " \t");
+            const val = std.mem.trim(u8, line[eq + 1 ..], " \t");
+            if (std.mem.eql(u8, key, "HKM_USERDATA_DIR") and install_scope.samePath(val, old_data) and
+                moveRegistry(allocator, io, old_data, new_data))
+            {
+                out.print(allocator, "HKM_USERDATA_DIR={s}\n", .{new_data}) catch return;
+                continue;
+            }
         }
+        out.appendSlice(allocator, line) catch return;
+        out.append(allocator, '\n') catch return;
     }
-    return null;
+
+    cwd.writeFile(io, .{ .sub_path = new_cfg, .data = out.items }) catch return;
+    cwd.deleteFile(io, old_cfg) catch {};
+    // Only removes the folders when empty: anything else a user put there stays.
+    cwd.deleteDir(io, old_cfg_dir) catch {};
+}
+
+/// Move projects.json and platform.json from `from` to `to`. True when `to`
+/// now holds every file `from` had (a file already at `to` is kept, not
+/// overwritten). Removes `from` when that leaves it empty.
+fn moveRegistry(allocator: std.mem.Allocator, io: Io, from: []const u8, to: []const u8) bool {
+    const cwd = Dir.cwd();
+    cwd.createDirPath(io, to) catch return false;
+    for ([_][]const u8{ "projects.json", "platform.json" }) |name| {
+        const src = std.fs.path.join(allocator, &.{ from, name }) catch return false;
+        const dst = std.fs.path.join(allocator, &.{ to, name }) catch return false;
+        if (!util.fileExists(io, src)) continue;
+        if (!util.fileExists(io, dst)) {
+            const data = cwd.readFileAlloc(io, src, allocator, .limited(8 * 1024 * 1024)) catch return false;
+            cwd.writeFile(io, .{ .sub_path = dst, .data = data }) catch return false;
+        }
+        cwd.deleteFile(io, src) catch {};
+    }
+    cwd.deleteDir(io, from) catch {};
+    return true;
 }
 
 /// Sentinel variable recording which keys in `env` came from the CONFIG FILE
@@ -60,6 +177,7 @@ pub const file_keys_marker = "HKM_CONFIG_FILE_KEYS";
 /// ask whether a value was the operator's explicit export or just the config
 /// file's default. See `isFileSourced`.
 pub fn load(allocator: std.mem.Allocator, io: Io, env: *EnvMap) void {
+    migrateLegacyWindows(allocator, io, env);
     const cfg = (path(allocator, env) catch return) orelse return;
     const content = Dir.cwd().readFileAlloc(io, cfg, allocator, .limited(64 * 1024)) catch return;
 
@@ -221,4 +339,67 @@ test "isFileSourced is false when nothing was loaded" {
 
     // No marker → the value can only have come from the real environment.
     try std.testing.expect(!isFileSourced(&env, "HKM_KERNEL_HOME"));
+}
+
+test "windows: config and registry live under %LOCALAPPDATA%\\HKM, not the home folder" {
+    if (!on_windows) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var env = EnvMap.init(a);
+    defer env.deinit();
+    try env.put("LOCALAPPDATA", "C:\\Users\\me\\AppData\\Local");
+    try env.put("USERPROFILE", "C:\\Users\\me");
+    // Git Bash sets HOME; it must not pull the config back into the home folder.
+    try env.put("HOME", "C:\\Users\\me");
+
+    try std.testing.expectEqualStrings("C:\\Users\\me\\AppData\\Local\\HKM\\config.env", (try path(a, &env)).?);
+    try std.testing.expectEqualStrings("C:\\Users\\me\\AppData\\Local\\HKM", configDir(a, &env).?);
+    try std.testing.expectEqualStrings("C:\\Users\\me\\AppData\\Local\\HKM\\data", defaultDataDir(a, &env).?);
+}
+
+test "windows: an explicit XDG_* still wins over %LOCALAPPDATA%" {
+    if (!on_windows) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var env = EnvMap.init(a);
+    defer env.deinit();
+    try env.put("LOCALAPPDATA", "C:\\Users\\me\\AppData\\Local");
+    try env.put("XDG_CONFIG_HOME", "D:\\cfg");
+    try env.put("XDG_DATA_HOME", "D:\\data");
+
+    try std.testing.expectEqualStrings("D:\\cfg\\hkm\\config.env", (try path(a, &env)).?);
+    try std.testing.expectEqualStrings("D:\\data\\hkm", defaultDataDir(a, &env).?);
+}
+
+test "windows: no LOCALAPPDATA falls back to the home folder" {
+    if (!on_windows) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var env = EnvMap.init(a);
+    defer env.deinit();
+    try env.put("USERPROFILE", "C:\\Users\\me");
+
+    try std.testing.expectEqualStrings("C:\\Users\\me\\.config\\hkm\\config.env", (try path(a, &env)).?);
+}
+
+test "posix: config and registry keep the XDG layout" {
+    if (on_windows) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var env = EnvMap.init(a);
+    defer env.deinit();
+    try env.put("HOME", "/home/me");
+    // LOCALAPPDATA means nothing off Windows, even if something exported it.
+    try env.put("LOCALAPPDATA", "/tmp/x");
+
+    try std.testing.expectEqualStrings("/home/me/.config/hkm/config.env", (try path(a, &env)).?);
+    try std.testing.expectEqualStrings("/home/me/.local/share/hkm", defaultDataDir(a, &env).?);
 }

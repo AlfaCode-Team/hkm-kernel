@@ -11,16 +11,21 @@
  *   php install-php-check.php --redis  download php_redis.dll for this exact PHP
  *                                      from PHP's Windows PECL builds and turn it
  *                                      on; never fails the install
+ *   php install-php-check.php --swoole the same for php_swoole.dll (and the DLLs
+ *                                      it ships with, put next to php.exe)
  *
  * A PHP zip from windows.php.net runs with NO php.ini, so openssl, curl,
  * mbstring, fileinfo and zip are all off and Composer cannot even download a
  * package. Here php.ini is created from the php.ini-production next to php.exe
  * (or the loaded one is edited, after a backup) and those extensions switched on.
  * A change only takes effect in a new php process, which is why the installers
- * run this three times: enable, then --check, then --redis (which needs the
- * openssl and zip that the first run turned on).
+ * run this in steps: enable, then --check, then --redis and --swoole (which
+ * need the openssl and zip that the first run turned on).
  *
- * swoole / openswoole are not offered: they do not build for native Windows.
+ * swoole, not openswoole: since 6.x swoole builds for native Windows (on
+ * IOCP); openswoole does not build there at all. The Windows build has the
+ * coroutine server (Swoole\Coroutine\Http\Server) but not the classic
+ * multi-process Swoole\Http\Server - there is no fork() on Windows.
  */
 
 declare(strict_types=1);
@@ -39,12 +44,20 @@ const OPTIONAL = ['gd', 'intl', 'sodium'];
 // opcache is a Zend extension: `zend_extension=opcache`, not `extension=`.
 const OPTIONAL_ZEND = ['opcache'];
 
-const REDIS_INDEX = 'https://downloads.php.net/~windows/pecl/releases/redis/';
+// PHP's Windows PECL builds: <index>/<ext>/<version>/php_<ext>-<version>-<php>-<ts>-<vs>-<arch>.zip
+const PECL_INDEX = 'https://downloads.php.net/~windows/pecl/releases/';
+// Downloaded by --<name>, for this exact PHP. HKM_SKIP_<NAME>=1 skips one.
+const PECL = ['redis', 'swoole'];
 
-$mode = in_array('--check', $argv, true) ? 'check' : (in_array('--redis', $argv, true) ? 'redis' : 'enable');
+$mode = 'enable';
+foreach (array_merge(['check'], PECL) as $m) {
+    if (in_array('--' . $m, $argv, true)) {
+        $mode = $m;
+    }
+}
 
-if ($mode === 'redis') {
-    installRedis();
+if (in_array($mode, PECL, true)) {
+    installPecl($mode);
     exit(0);
 }
 
@@ -133,31 +146,37 @@ if ($required !== []) {
 writeIni($target, $text, $creating, $changes);
 exit(0);
 
-// ── redis ───────────────────────────────────────────────────────────────────
+// ── PECL extensions (redis, swoole) ─────────────────────────────────────────
 
 /**
- * Fetch php_redis.dll built for THIS php (version, thread safety, compiler,
+ * Fetch php_<ext>.dll built for THIS php (version, thread safety, compiler,
  * architecture) from PHP's own Windows PECL builds, and turn it on. Optional,
  * so every failure is a note and the install carries on.
+ *
+ * Any other DLL in the zip (swoole ships brotlienc.dll) is a library the
+ * extension links against: Windows looks for those next to php.exe, so that
+ * is where they go. One already there is left alone.
  */
-function installRedis(): void
+function installPecl(string $ext): void
 {
-    if (in_array('redis', loadedExtensions(), true)) {
-        echo "      redis already loaded\n";
+    if (in_array($ext, loadedExtensions(), true)) {
+        echo "      $ext already loaded\n";
         return;
     }
     if (!extension_loaded('openssl') || !extension_loaded('zip')) {
-        note('redis skipped: openssl and zip must be on first (run without --redis)');
+        note("$ext skipped: openssl and zip must be on first (run without --$ext)");
         return;
     }
-    if (getenv('HKM_SKIP_REDIS')) {
-        note('redis skipped: HKM_SKIP_REDIS is set');
+    $skip = 'HKM_SKIP_' . strtoupper($ext);
+    if (getenv($skip)) {
+        note("$ext skipped: $skip is set");
         return;
     }
 
-    $index = fetch(REDIS_INDEX);
+    $base = PECL_INDEX . $ext . '/';
+    $index = fetch($base);
     if ($index === null) {
-        note('redis skipped: could not reach ' . REDIS_INDEX);
+        note("$ext skipped: could not reach $base");
         return;
     }
     // Stable releases only: the index also lists RCs (6.4.0RC1/).
@@ -172,8 +191,8 @@ function installRedis(): void
     $picked = '';
     foreach (array_slice($versions, 0, 4) as $v) {
         foreach (['vs17', 'vs16'] as $vs) {
-            $name = "php_redis-$v-$phpVer-$ts-$vs-$arch.zip";
-            $zip = fetch(REDIS_INDEX . "$v/$name");
+            $name = "php_$ext-$v-$phpVer-$ts-$vs-$arch.zip";
+            $zip = fetch($base . "$v/$name");
             if ($zip !== null) {
                 $picked = $name;
                 break 2;
@@ -181,41 +200,61 @@ function installRedis(): void
         }
     }
     if ($zip === null) {
-        note("redis skipped: no Windows build of php_redis for PHP $phpVer $ts $arch yet");
+        note("$ext skipped: no Windows build of php_$ext for PHP $phpVer $ts $arch yet");
         return;
     }
 
     $extDir = extensionDir();
-    $dll = $extDir . DIRECTORY_SEPARATOR . 'php_redis.dll';
-    $tmp = tempnam(sys_get_temp_dir(), 'hkm-redis');
+    $phpDir = dirname(PHP_BINARY);
+    $dll = $extDir . DIRECTORY_SEPARATOR . "php_$ext.dll";
+    $added = [];
+    $tmp = tempnam(sys_get_temp_dir(), "hkm-$ext");
     file_put_contents($tmp, $zip);
     $za = new ZipArchive();
-    $ok = $za->open($tmp) === true && ($bytes = $za->getFromName('php_redis.dll')) !== false
-        && @file_put_contents($dll, $bytes) !== false;
-    $za->close();
+    $ok = $za->open($tmp) === true;
+    if ($ok) {
+        for ($i = 0; $ok && $i < $za->numFiles; $i++) {
+            $entry = (string) $za->getNameIndex($i);
+            // Top-level DLLs only; the zip also carries docs/, examples/, .pdb.
+            if (str_contains($entry, '/') || strtolower(substr($entry, -4)) !== '.dll') {
+                continue;
+            }
+            $to = strcasecmp($entry, "php_$ext.dll") === 0 ? $dll : $phpDir . DIRECTORY_SEPARATOR . $entry;
+            if ($to !== $dll && is_file($to)) {
+                continue;
+            }
+            $bytes = $za->getFromIndex($i);
+            $ok = $bytes !== false && @file_put_contents($to, $bytes) !== false;
+            if ($ok) {
+                $added[] = $to;
+            }
+        }
+        $za->close();
+    }
     @unlink($tmp);
-    if (!$ok) {
-        note("redis skipped: could not unpack php_redis.dll from $picked into $extDir");
+    if (!$ok || !is_file($dll)) {
+        array_map('unlink', array_filter($added, 'is_file'));
+        note("$ext skipped: could not unpack php_$ext.dll from $picked into $extDir");
         return;
     }
 
     [$target, $text, $creating] = openIni();
     $changes = [];
-    $text = enableLine($text, 'extension', 'redis', $changes);
+    $text = enableLine($text, 'extension', $ext, $changes);
     writeIni($target, $text, $creating, $changes);
 
     // A DLL that does not load would make PHP print a warning on EVERY run.
     // Prove it in a fresh process, and take it back out if it fails.
-    $check = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg("exit(extension_loaded('redis') ? 0 : 1);");
+    $check = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg("exit(extension_loaded('$ext') ? 0 : 1);");
     exec($check . ' 2>&1', $out, $rc);
     if ($rc !== 0) {
-        $text = preg_replace('/^extension=redis[ \t]*$/mi', ';extension=redis', $text);
+        $text = preg_replace('/^extension=' . preg_quote($ext, '/') . '[ \t]*$/mi', ';extension=' . $ext, $text);
         @file_put_contents($target, $text);
-        @unlink($dll);
-        note("redis skipped: $picked does not load in this PHP (" . trim(implode(' ', $out)) . ')');
+        array_map('unlink', array_filter($added, 'is_file'));
+        note("$ext skipped: $picked does not load in this PHP (" . trim(implode(' ', $out)) . ')');
         return;
     }
-    echo "      redis enabled ($picked)\n";
+    echo "      $ext enabled ($picked)\n";
 }
 
 function fetch(string $url): ?string

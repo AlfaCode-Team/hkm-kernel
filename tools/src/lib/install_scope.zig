@@ -403,7 +403,7 @@ pub fn scopeOf(allocator: std.mem.Allocator, env: *EnvMap, root: []const u8) ?Sc
 
 /// Path equality as this platform's filesystem sees it: Windows paths are not
 /// case-sensitive, and either slash separates.
-fn samePath(a: []const u8, b: []const u8) bool {
+pub fn samePath(a: []const u8, b: []const u8) bool {
     const x = util.trimSlash(a);
     const y = util.trimSlash(b);
     if (!windows_layout) return std.mem.eql(u8, x, y);
