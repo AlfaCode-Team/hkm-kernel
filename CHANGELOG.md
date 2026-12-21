@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.22.2] - 2026-12-21
 
+### Security
+
+- **Locked dependencies moved past the advisories published on 2026-12-16**,
+  which had turned `composer audit` red: `symfony/mime` and
+  `symfony/http-foundation` 8.1.15 (still on the 8.1 line),
+  `symfony/expression-language` 7.4.27, `guzzlehttp/guzzle` 7.19.1,
+  `guzzlehttp/psr7` 2.13.8, `mtdowling/jmespath.php` 2.11.0, and (dev only)
+  `composer/composer` 2.11.4. Only these and the dependencies they require
+  were updated (`--minimal-changes`).
+
 ### Added
 
 - **A Windows `.msi`** (`hkm-kernel-<v>-windows-x64.msi`), built by the new
