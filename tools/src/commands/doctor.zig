@@ -108,7 +108,7 @@ const preflight =
     \\printf("  memory_limit   %s\n", $ml === false ? 'unknown' : $ml);
     \\$optional = [
     \\  'redis'      => 'RedisCache plugin (cache + queue)',
-    \\  'swoole'     => 'OpenSwoole HTTP server (api face)',
+    \\  'swoole'     => 'Swoole HTTP server (api face)',
     \\  'openswoole' => 'OpenSwoole HTTP server (api face)',
     \\  'gd'         => 'image processing',
     \\  'intl'       => 'i18n / locale formatting',
@@ -126,13 +126,19 @@ const preflight =
     \\    if (in_array(strtolower($e), $loadedNames, true)) { return true; }
     \\    return strtolower($e) === 'opcache' && in_array('zend opcache', $loadedNames, true);
     \\};
-    \\// Swoole and OpenSwoole do not build for native Windows: say where they do
-    \\// run instead of listing them as something the installer missed.
-    \\$noWin = ['swoole', 'openswoole'];
+    \\// On native Windows: OpenSwoole has no build at all, and Swoole's (6.x,
+    \\// on IOCP) has the coroutine server but not the multi-process
+    \\// Swoole\\Http\\Server that app/swoole/index.php starts. Say so, instead
+    \\// of listing one as something the installer missed or the other as ready.
+    \\$win = PHP_OS_FAMILY === 'Windows';
     \\foreach ($optional as $e => $why) {
     \\    $state = $isLoaded($e) ? 'present' : 'absent';
-    \\    if ($state === 'absent' && PHP_OS_FAMILY === 'Windows' && in_array($e, $noWin, true)) {
-    \\        $why .= ' -- not on native Windows; use WSL or Docker';
+    \\    if ($win && $e === 'openswoole' && $state === 'absent') {
+    \\        $why .= ' -- no Windows build; swoole is the Windows one';
+    \\    } elseif ($win && $e === 'swoole' && $state === 'present' && !class_exists('Swoole\\Http\\Server')) {
+    \\        $why .= ' -- Windows build: coroutine server only; app/swoole/index.php needs WSL or Docker';
+    \\    } elseif ($win && $e === 'swoole' && $state === 'absent') {
+    \\        $why .= ' -- install.bat or the .msi adds it';
     \\    }
     \\    if ($e === 'opcache' && $state === 'present' && !filter_var(ini_get('opcache.enable'), FILTER_VALIDATE_BOOL)) {
     \\        $state = 'OFF';

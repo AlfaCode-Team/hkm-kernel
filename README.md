@@ -414,11 +414,14 @@ wherever you want it, then run
 `HKM.app/Contents/Resources/opt/hkm-kernel/install.sh`. The launcher
 self-locates its kernel, so the bundle works from any directory.
 
-**Windows** — run `hkm-kernel-<version>-windows-x64.msi`. It installs for the current user
-(no admin rights) into `%LOCALAPPDATA%\Programs\HKM`, downloads its own PHP 8.4 and
-Composer, turns on the PHP extensions the kernel needs, installs `vendor\`, and puts `hkm`,
-`php` and `composer` on your `PATH`. Open a new terminal and run `hkm doctor`. Offline, give
-it a PHP zip: `msiexec /i hkm-kernel-<version>-windows-x64.msi HKM_PHP_ZIP=C:\path\php.zip`.
+**Windows** — run `hkm-kernel-<version>-windows-x64.msi`. It asks who to install for:
+**Just me** (the default, no admin rights) installs into `%LOCALAPPDATA%\Programs\HKM`;
+**Everyone** asks for admin rights and installs into `C:\Program Files\HKM`. Either way it
+downloads its own PHP 8.4 and Composer, turns on the PHP extensions the kernel needs (plus
+redis and swoole), installs `vendor\`, and puts `hkm`, `php` and `composer` on `PATH`. Open a
+new terminal and run `hkm doctor`. Silently: add `/qn` (just me) or `ALLUSERS=1 /qn` (everyone,
+from an admin terminal). Offline, give it a PHP zip:
+`msiexec /i hkm-kernel-<version>-windows-x64.msi HKM_PHP_ZIP=C:\path\php.zip`.
 
 Or, with PHP 8.4 already installed: extract `hkm-kernel-<version>-windows-x86_64.zip` and run
 `hkm-kernel\install.bat` — it checks PHP, enables the extensions in `php.ini`, installs the
@@ -472,6 +475,8 @@ take your registered projects with it.
 
 Run `hkm-config` once and it pins `HKM_KERNEL_HOME` and provisions a persistent
 `HKM_USERDATA_DIR` (migrating any existing registry) into `~/.config/hkm/config.env`.
+On Windows both live in `%LOCALAPPDATA%\HKM`: the file is `config.env` and the registry is
+`data\`, outside the program folder, so uninstalling or reinstalling hkm never touches them.
 
 ---
 

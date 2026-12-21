@@ -413,29 +413,21 @@ fn removeDebPackage(allocator: std.mem.Allocator, io: Io, env: *EnvMap) void {
     _ = run_cmd.spawnWait(io, env, &dpkg) catch {};
 }
 
-/// `$HKM_USERDATA_DIR`, else `$XDG_DATA_HOME/hkm`, else `~/.local/share/hkm`.
+/// `$HKM_USERDATA_DIR`, else userconfig.defaultDataDir: `$XDG_DATA_HOME/hkm`,
+/// `%LOCALAPPDATA%\HKM\data` on Windows, else `~/.local/share/hkm`.
 ///
-/// Mirrors config.zig's ensureUserdata so the directory preserved here is
-/// exactly the one the registry was migrated into.
+/// The same definition config.zig's ensureUserdata uses, so the directory
+/// preserved here is exactly the one the registry was migrated into.
 fn userdataDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
     if (env.get("HKM_USERDATA_DIR")) |d| {
         if (d.len > 0) return util.trimSlash(d);
     }
-    if (env.get("XDG_DATA_HOME")) |x| {
-        if (x.len > 0) return std.fmt.allocPrint(allocator, "{s}/hkm", .{util.trimSlash(x)}) catch null;
-    }
-    const home = install_scope.homeDir(allocator, env) orelse return null;
-    return std.fmt.allocPrint(allocator, "{s}/.local/share/hkm", .{home}) catch null;
+    return userconfig.defaultDataDir(allocator, env);
 }
 
-/// `$XDG_CONFIG_HOME/hkm`, else `~/.config/hkm` — the directory holding
-/// config.env. Mirrors lib/userconfig.zig's path().
+/// The directory holding config.env. Mirrors lib/userconfig.zig's path().
 fn configDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
-    if (env.get("XDG_CONFIG_HOME")) |x| {
-        if (x.len > 0) return std.fmt.allocPrint(allocator, "{s}/hkm", .{util.trimSlash(x)}) catch null;
-    }
-    const home = install_scope.homeDir(allocator, env) orelse return null;
-    return std.fmt.allocPrint(allocator, "{s}/.config/hkm", .{home}) catch null;
+    return userconfig.configDir(allocator, env);
 }
 
 /// The shared plugin store. Mirrors lib/plugin_store.zig's root().
@@ -573,6 +565,9 @@ test "the preserved registry directory is never itself a target" {
 }
 
 test "userdata, config and cache directories match the writers' own resolution" {
+    // The Linux/macOS layout; Windows keeps its own under %LOCALAPPDATA%\HKM,
+    // pinned in lib/userconfig.zig's tests.
+    if (install_scope.windows_layout) return error.SkipZigTest;
     // Each mirrors a different module (config.zig, userconfig.zig,
     // plugin_store.zig). If one drifts, uninstall silently leaves that data
     // behind — the failure mode is invisible, so it is pinned here.
@@ -602,6 +597,9 @@ test "userdata, config and cache directories match the writers' own resolution" 
 }
 
 test "sudo preserves the invoking user's paths" {
+    // The Linux/macOS layout; Windows keeps its own under %LOCALAPPDATA%\HKM,
+    // pinned in lib/userconfig.zig's tests.
+    if (install_scope.windows_layout) return error.SkipZigTest;
     // `sudo hkm uninstall` must remove the USER's install too — under sudo HOME
     // is /root, so resolving from it would silently leave the user's kernel,
     // config and cache on disk while reporting a complete uninstall.

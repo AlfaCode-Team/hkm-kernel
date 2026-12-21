@@ -16,7 +16,7 @@ hkm-kernel-win/
 | File | Used by | Job |
 |---|---|---|
 | `install.bat` | the zip | check PHP ≥ 8.4.1, fix `php.ini`, `composer install`, add `hkm` to the user PATH |
-| `install-php-check.php` | both | turn on the required and optional extensions in `php.ini`; `--check` reports them; `--redis` downloads `php_redis.dll` |
+| `install-php-check.php` | both | turn on the required and optional extensions in `php.ini`; `--check` reports them; `--redis` / `--swoole` download `php_redis.dll` / `php_swoole.dll` |
 | `INSTALL.txt` | the zip | the zip's how-to |
 | `msi/Package.wxs`, `msi/HkmKernel.wixproj` | the `.msi` | the WiX 6.0.2 package |
 | `msi/setup-runtime.ps1` | the `.msi` | download PHP + Composer, run `composer install`; `-Remove` undoes it |
@@ -25,10 +25,25 @@ hkm-kernel-win/
 
 ## The `.msi`
 
-It is a **per-user** package (`Scope="perUser"`) that installs into `%LOCALAPPDATA%\Programs\HKM`.
-It is per-user because the kernel writes into its own folder (the project registry, and
-`vendor\` at install time), and `hkm doctor` warns when it cannot. A per-machine install
-under `Program Files` would make that folder read-only for the person using it.
+It is a **dual-purpose** package (`Scope="perUserOrMachine"`). After the licence page it
+asks who to install for:
+
+| Choice | Folder | PATH / `HKM_PHP_BIN` | Admin | `hkm doctor` calls it |
+|---|---|---|---|---|
+| Just me (default) | `%LOCALAPPDATA%\Programs\HKM` | the user's | no | user |
+| Everyone | `C:\Program Files\HKM` | the machine's | yes (UAC) | system |
+
+Silently, `/qn` is "just me" and `ALLUSERS=1 /qn` (from an elevated terminal) is
+"everyone". Both come from one directory tree: with `ALLUSERS=2` + `MSIINSTALLPERUSER=1`
+Windows points `ProgramFiles64Folder` at `%LOCALAPPDATA%\Programs`. The scope page sets the
+folder with `SetTargetPath`, because `CostFinalize` has already resolved it for the default
+scope by the time the page shows. The per-user default is also what an upgrade from the
+per-user-only MSIs (1.22.5 and older) finds and replaces.
+
+"Just me" is the default because the kernel folder stays writable for its user. With
+"everyone" it is read-only for normal users, the same as a root-owned `/opt` install on
+Linux: each user should run `hkm-config check` once, so their project list lives in their
+own `%LOCALAPPDATA%\HKM\data`.
 
 The MSI cannot carry PHP, Composer or `vendor\`, so a deferred custom action runs
 `setup-runtime.ps1` after `InstallFiles`. That script:
@@ -45,7 +60,12 @@ The MSI cannot carry PHP, Composer or `vendor\`, so a deferred custom action run
    from `downloads.php.net/~windows/pecl/releases/redis/`. It takes the newest stable
    release, loads it in a fresh process to prove it works, and backs it out if it doesn't.
    This step never fails the install. Set `HKM_SKIP_REDIS=1` to skip it.
-   Swoole and OpenSwoole are not offered: they don't build for native Windows.
+   A fourth, `--swoole`, does the same for `php_swoole.dll` (`HKM_SKIP_SWOOLE=1` skips it),
+   and copies the other DLLs in that zip (`brotlienc.dll`) next to `php.exe`, where Windows
+   looks for them. Swoole builds for native Windows since 6.x, but that build has only the
+   coroutine server (`Swoole\Coroutine\Http\Server`), not the multi-process
+   `Swoole\Http\Server` that `app/swoole/index.php` starts; `hkm doctor` says so.
+   OpenSwoole has no Windows build at all.
 4. downloads `composer.phar` into `composer\` and writes a `composer.bat` that runs it with
    that PHP
 5. runs `composer install --no-dev --optimize-autoloader` in `hkm-kernel\`
@@ -55,10 +75,16 @@ does not run during an upgrade, call the script with `-Remove`. That deletes `ph
 `composer\` and `vendor\` with `rd /s`, which does not follow the junctions Composer makes
 into `modules\`. Everything is logged to `%TEMP%\hkm-kernel-setup.log`.
 
+Every custom action comes twice, conditioned on the scope: impersonated (as the person
+installing) for "just me", and `Impersonate="no"` (as LocalSystem, the only account that can
+write to Program Files) for "everyone". A per-machine install therefore logs to
+`C:\Windows\Temp\hkm-kernel-setup.log`.
+
 The MSI itself writes the environment through `<Environment>`, so uninstall removes exactly
 these entries:
 
-- user `PATH` += `HKM\`, `HKM\php`, `HKM\composer` (appended)
+- `PATH` += `HKM\`, `HKM\php`, `HKM\composer` (appended): the user's PATH for "just me",
+  the machine's for "everyone" (two components, exactly one of which installs)
 - `HKM_PHP_BIN` = `HKM\php\php.exe`. The launcher prefers it over `php` on PATH, and the
   machine PATH comes before the user one.
 
@@ -82,6 +108,9 @@ Those would be shipped inside the MSI and then never removed by an uninstall.
 
 In CI, the `build-windows-msi` job in `.github/workflows/release.yml` runs this on
 `windows-2022` against the `windows-zip` artifact, and the release attaches the result.
+On every pull request, `ci.yml`'s `Windows MSI (build + install)` job builds it the same way
+and runs `.github/scripts/msi-scope-test.ps1` once per scope: install, check the folder,
+PATH, `HKM_PHP_BIN`, `hkm doctor` and the extensions, uninstall, check nothing is left.
 
 ### Test it
 
@@ -90,6 +119,10 @@ msiexec /i dist\hkm-kernel-1.2.3-windows-x64.msi /qn /l*v install.log
 # new terminal:
 hkm doctor
 msiexec /x dist\hkm-kernel-1.2.3-windows-x64.msi /qn
+
+# or the CI check, for one scope ("machine" needs an elevated terminal):
+$env:RUNNER_TEMP = $env:TEMP
+.\.github\scripts\msi-scope-test.ps1 -Msi dist\hkm-kernel-1.2.3-windows-x64.msi -Scope user
 ```
 
 ## `install.bat`

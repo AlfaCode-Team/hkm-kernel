@@ -6,6 +6,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.6] - 2026-12-22
+
+### Added
+
+- **The Windows `.msi` asks who to install for.** After the licence page a new
+  page offers **Just me** (the default: `%LOCALAPPDATA%\Programs\HKM`, the user
+  PATH, no admin rights) or **Everyone on this computer** (`C:\Program
+  Files\HKM`, the machine PATH, a UAC prompt). Those are the two folders `hkm
+  doctor` already called the user and the system install. The package is now
+  dual-purpose (`Scope="perUserOrMachine"`): PATH, `HKM_PHP_BIN` and the setup
+  step (run as LocalSystem for "everyone") follow the choice. Silently, `/qn`
+  is "just me" and `ALLUSERS=1 /qn` is "everyone". An existing per-user
+  install is upgraded in place, as before.
+- **The Windows installers add swoole.** `install-php-check.php --swoole`
+  downloads `php_swoole.dll` built for that exact PHP from PHP's Windows PECL
+  builds, as `--redis` does for redis, and puts the libraries in that zip
+  (`brotlienc.dll`) next to `php.exe`. Swoole builds for native Windows since
+  6.x (OpenSwoole does not), but that build has only the coroutine server, not
+  the multi-process `Swoole\Http\Server` that `app/swoole/index.php` starts:
+  `hkm doctor` now says so, instead of "not on native Windows".
+  `HKM_SKIP_SWOOLE=1` skips the download.
+
+### Changed
+
+- **Windows keeps hkm's config and project registry in `%LOCALAPPDATA%\HKM`.**
+  They were in Linux-style folders in the home folder:
+  `%USERPROFILE%\.config\hkm\config.env` and, after `hkm-config check`,
+  `%USERPROFILE%\.local\share\hkm`. They are now
+  `%LOCALAPPDATA%\HKM\config.env` and `%LOCALAPPDATA%\HKM\data\`, outside the
+  program folder so an uninstall never touches them. The first `hkm` or
+  `hkm-config` run of 1.22.6 moves an existing config there, and moves
+  `projects.json` and `platform.json` with it when the registry was at the old
+  default. An explicit `XDG_CONFIG_HOME` / `XDG_DATA_HOME` still wins. `hkm
+  uninstall` uses the same definitions, so it keeps exactly those folders.
+
+### CI
+
+- The pull-request MSI check installs the `.msi` both ways, "just me" and
+  "everyone", through `.github/scripts/msi-scope-test.ps1`: each checks the
+  folder, PATH, `HKM_PHP_BIN`, `hkm doctor` and every extension (now including
+  swoole), then uninstalls and checks nothing is left.
+
 ## [1.22.5] - 2026-12-22
 
 ### Added
