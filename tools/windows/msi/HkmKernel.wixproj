@@ -1,0 +1,46 @@
+<Project Sdk="WixToolset.Sdk/6.0.2">
+
+  <!--
+    THE WINDOWS .msi FOR THE HKM KERNEL. Build it with build-msi.ps1 (or the
+    release workflow's build-windows-msi job), which hands this the folder
+    tools/bundle.sh assembles for the Windows zip:
+
+      PayloadDir\hkm.exe, hkm-config.exe, hkm-kernel\...
+
+    WiX 6.0.2, the version the hospital-cs installer is pinned to, so the two
+    MSIs in this organisation move together. WiX only builds on Windows.
+  -->
+
+  <PropertyGroup>
+    <OutputName>hkm-kernel</OutputName>
+    <OutputType>Package</OutputType>
+    <!-- Unset would mean x86, which cannot hold the x64 launcher it ships. -->
+    <InstallerPlatform>x64</InstallerPlatform>
+
+    <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\dist\hkm-kernel-win</PayloadDir>
+    <!-- MSI versions are numeric a.b.c: build-msi.ps1 strips any -suffix. -->
+    <Version Condition="'$(Version)' == ''">0.0.0</Version>
+
+    <!-- The only bridge from MSBuild properties to $(...) in Package.wxs. -->
+    <DefineConstants>PayloadDir=$(PayloadDir);Version=$(Version)</DefineConstants>
+
+    <!--
+      ICE38/ICE64/ICE91 - a PER-USER install under %LOCALAPPDATA%. ICE38 wants
+              every component there keyed on HKCU, but the payload is harvested
+              with <Files> and each harvested component is keyed on its file. The
+              install is per-user by construction (Scope="perUser"), so there is
+              no other user's profile for that keying to go wrong in.
+      ICE60 - harvested files without a Language (PHP sources, the launcher);
+              only matters for patching, and this ships whole versions.
+      ICE61 - AllowSameVersionUpgrades is deliberate, so a rebuilt MSI of the
+              same version can repair an install.
+    -->
+    <SuppressIces>ICE38;ICE64;ICE91;ICE60;ICE61</SuppressIces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="6.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="6.0.2" />
+  </ItemGroup>
+
+</Project>

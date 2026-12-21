@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <!--
+    ════════════════════════════════════════════════════════════════════════
+    HKM KERNEL FOR WINDOWS, AS ONE .msi.
+
+    Double-click it and the machine ends up able to run `hkm` in a new
+    terminal, with nothing else installed first:
+
+      1. hkm.exe, hkm-config.exe and the kernel go to
+         %LOCALAPPDATA%\Programs\HKM   (per user: no admin needed, and the
+         kernel folder stays writable, which `hkm` relies on)
+      2. setup-runtime.ps1 downloads a private PHP 8.4 into php\, writes its
+         php.ini with the extensions the kernel needs, downloads Composer into
+         composer\, and runs composer install for hkm-kernel\vendor\
+      3. the install folder, php\ and composer\ go on the user PATH, and
+         HKM_PHP_BIN points hkm at that PHP
+
+    If step 2 fails (no internet, say) the whole install rolls back, and
+    %TEMP%\hkm-kernel-setup.log says why. Offline:
+        msiexec /i hkm-kernel-<v>-windows-x64.msi HKM_PHP_ZIP=C:\path\php-8.4-nts-x64.zip
+    (Composer still needs network to fetch the PHP packages.)
+    ════════════════════════════════════════════════════════════════════════
+  -->
+
+  <Package
+      Name="HKM Kernel"
+      Manufacturer="AlfaCode Team"
+      Version="$(Version)"
+      UpgradeCode="AD1E92B6-6DB4-475A-8816-E342C6569AFA"
+      Scope="perUser"
+      Compressed="yes"
+      Language="1033">
+
+    <!-- PERMANENT: the only thing telling Windows v2 replaces v1. -->
+    <MajorUpgrade
+        AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer HKM Kernel is already installed. Remove it from Add or Remove Programs before installing this older one." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPHELPLINK" Value="https://github.com/AlfaCode-Team/hkm-kernel" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/AlfaCode-Team/hkm-kernel" />
+
+    <!-- Optional: a local PHP zip for machines without internet. -->
+    <Property Id="HKM_PHP_ZIP" Secure="yes" />
+
+    <!-- ── Where it goes ──────────────────────────────────────────────── -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="HKM">
+          <Directory Id="KernelFolder" Name="hkm-kernel">
+            <Directory Id="ProjectsFolder" Name="projects" />
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <!--
+      THE WHOLE BUNDLE, WHATEVER IS IN IT, except the two registry files below:
+      listing files by name breaks the first time the kernel gains one.
+    -->
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Files Include="$(PayloadDir)/**">
+        <Exclude Files="$(PayloadDir)/INSTALL.txt" />
+        <Exclude Files="$(PayloadDir)/hkm-kernel/install.sh" />
+        <Exclude Files="$(PayloadDir)/hkm-kernel/projects/projects.json" />
+        <Exclude Files="$(PayloadDir)/hkm-kernel/projects/platform.json" />
+      </Files>
+    </ComponentGroup>
+
+    <!--
+      THE PROJECT REGISTRY IS USER DATA, as the .deb's conffiles say for the
+      same two files: written once, never overwritten by an upgrade, and left
+      behind by an uninstall so re-installing finds the projects again.
+    -->
+    <Component Id="ProjectsRegistry" Directory="ProjectsFolder" NeverOverwrite="yes" Permanent="yes"
+               Guid="E5432D10-73B1-46D4-B221-7C613E39EB7E">
+      <File Id="ProjectsJson" Source="$(PayloadDir)/hkm-kernel/projects/projects.json" KeyPath="yes" />
+    </Component>
+    <Component Id="PlatformRegistry" Directory="ProjectsFolder" NeverOverwrite="yes" Permanent="yes"
+               Guid="069CECDC-9925-43F5-9452-19F608FFF822">
+      <File Id="PlatformJson" Source="$(PayloadDir)/hkm-kernel/projects/platform.json" KeyPath="yes" />
+    </Component>
+
+    <Component Id="SetupScript" Directory="INSTALLFOLDER">
+      <File Id="SetupRuntimePs1" Source="$(sys.SOURCEFILEDIR)setup-runtime.ps1" KeyPath="yes" />
+    </Component>
+
+    <!--
+      PATH AND HKM_PHP_BIN, for this user. Windows Installer adds these on
+      install and takes exactly these entries out again on uninstall.
+      HKM_PHP_BIN makes `hkm` use the PHP installed here even when PATH finds
+      an older php first (the user PATH comes after the machine one).
+    -->
+    <Component Id="Environment" Directory="INSTALLFOLDER" Guid="F446BB26-DEA5-4B9A-A2D4-12B579A0653C">
+      <Environment Id="PathHkm"      Name="PATH" Value="[INSTALLFOLDER]"         Part="last" Action="set" System="no" />
+      <Environment Id="PathPhp"      Name="PATH" Value="[INSTALLFOLDER]php"      Part="last" Action="set" System="no" />
+      <Environment Id="PathComposer" Name="PATH" Value="[INSTALLFOLDER]composer" Part="last" Action="set" System="no" />
+      <Environment Id="PhpBin"       Name="HKM_PHP_BIN" Value="[INSTALLFOLDER]php\php.exe" Part="all" Action="set" System="no" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+      <RemoveFolder Id="RemoveUserProgramsFolder" Directory="UserProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\AlfaCode Team\HKM Kernel"
+                     Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="HKM Kernel" Level="1">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="ProjectsRegistry" />
+      <ComponentRef Id="PlatformRegistry" />
+      <ComponentRef Id="SetupScript" />
+      <ComponentRef Id="Environment" />
+    </Feature>
+
+    <!--
+      ════════════════════════════════════════════════════════════════════
+      THE RUNTIME: what the MSI cannot carry (PHP, Composer, vendor\).
+
+      Type 34 (Directory + ExeCommand) running PowerShell, as hospital-cs's
+      installer does, and for its reason: the Util extension's QuietExec binary
+      is named per architecture. The console window it opens is the progress
+      display for the downloads.
+
+      Impersonate="yes": per-user, so it runs as the person installing - the
+      files land in their profile, owned by them.
+
+      "[INSTALLFOLDER]." and not "[INSTALLFOLDER]": the folder ends in '\',
+      and '\"' would escape the closing quote.
+
+      CustomAction/@Target is capped at 255 characters (ICE03). The longest
+      line here is ~150 before [INSTALLFOLDER] is expanded; measure again
+      before adding an argument.
+      ════════════════════════════════════════════════════════════════════
+    -->
+    <CustomAction Id="SetupRuntime" Directory="INSTALLFOLDER"
+                  ExeCommand="powershell.exe -nop -ep Bypass -f &quot;[INSTALLFOLDER]setup-runtime.ps1&quot; -D &quot;[INSTALLFOLDER].&quot; -Z &quot;[HKM_PHP_ZIP]&quot;"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+
+    <!-- Undo SetupRuntime if anything after it fails, so a rollback leaves nothing. -->
+    <CustomAction Id="SetupRuntimeRollback" Directory="INSTALLFOLDER"
+                  ExeCommand="powershell.exe -nop -noni -ep Bypass -f &quot;[INSTALLFOLDER]setup-runtime.ps1&quot; -D &quot;[INSTALLFOLDER].&quot; -R"
+                  Execute="rollback" Impersonate="yes" Return="ignore" />
+
+    <!--
+      On a real uninstall only: an upgrade removes the old version first, and
+      deleting PHP and vendor\ then would make the new one download it all again.
+    -->
+    <CustomAction Id="RemoveRuntime" Directory="INSTALLFOLDER"
+                  ExeCommand="powershell.exe -nop -noni -ep Bypass -f &quot;[INSTALLFOLDER]setup-runtime.ps1&quot; -D &quot;[INSTALLFOLDER].&quot; -R"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="SetupRuntimeRollback" Before="SetupRuntime" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="SetupRuntime" After="InstallFiles" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RemoveRuntime" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <!-- ── UI: welcome + MIT licence, then install ────────────────────── -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(sys.SOURCEFILEDIR)License.rtf" />
+    <ui:WixUI Id="WixUI_Minimal" />
+
+  </Package>
+</Wix>

@@ -6,6 +6,9 @@
 /bin/hkm-config
 # zig build output — rebuilt by `zig build` / tools/bundle.sh; never shipped from git.
 tools/zig-out/
+# WiX restore/build output for the Windows .msi.
+tools/windows/msi/bin/
+tools/windows/msi/obj/
 
 
 # ── AI ASSISTANT / INTERNAL DOCS (kept local, NOT shipped to GitHub) ──
