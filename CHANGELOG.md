@@ -4,6 +4,49 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [1.22.2] - 2026-12-21
+
+### Security
+
+- **Locked dependencies moved past the advisories published on 2026-12-16**,
+  which had turned `composer audit` red: `symfony/mime` and
+  `symfony/http-foundation` 8.1.15 (still on the 8.1 line),
+  `symfony/expression-language` 7.4.27, `guzzlehttp/guzzle` 7.19.1,
+  `guzzlehttp/psr7` 2.13.8, `mtdowling/jmespath.php` 2.11.0, and (dev only)
+  `composer/composer` 2.11.4. Only these and the dependencies they require
+  were updated (`--minimal-changes`).
+
+### Added
+
+- **A Windows `.msi`** (`hkm-kernel-<v>-windows-x64.msi`), built by the new
+  `build-windows-msi` release job from the same payload as the zip. Per-user, no
+  admin: it installs into `%LOCALAPPDATA%\Programs\HKM`, downloads a private
+  PHP 8.4 and Composer, writes `php.ini` with the extensions the kernel needs,
+  runs `composer install`, and puts `hkm`, `php` and `composer` on the user
+  `PATH` with `HKM_PHP_BIN` pointing at that PHP. Uninstall removes all of it
+  except the project registry. Sources in `tools/windows/msi/`.
+
+### Fixed
+
+- **The Windows zip could not be installed.**
+  - `composer install` always failed on Windows: the `post-install-cmd` hook
+    was `git config core.hooksPath .githooks || true`, and `cmd.exe` has no
+    `true`. The hook is now a `@php -r` one-liner that only runs in a git
+    checkout.
+  - `install.bat` shipped with LF line endings, ran `composer` (a `.bat`)
+    without `call`, never checked for PHP, and left a fresh PHP zip with no
+    `php.ini` — so openssl, curl, mbstring, fileinfo and zip were all off. It
+    now checks PHP 8.4.1+, creates or fixes `php.ini` (`install-php-check.php`),
+    stops with a clear message on every failure, pauses when double-clicked,
+    and adds `hkm` to the user `PATH`. It ships with CRLF endings.
+- **`hkm doctor` on Windows reported PHP, Composer and git as missing** and
+  `hkm` as not on PATH. PATH was split on `:` — which cuts every `C:\...` entry
+  in two — and names were never tried with the PATHEXT suffixes (`php.exe`,
+  `composer.bat`). Both are fixed in `findOnPath`, `countOnPath` and
+  `dirOnPath`, and the PATH advice no longer suggests a bash `export` there.
+
 ## [1.22.1] - 2026-11-14
 
 ### Fixed
