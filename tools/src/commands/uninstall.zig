@@ -92,9 +92,9 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
     var targets: std.ArrayList(Target) = .empty;
 
     // System scope: the .deb's kernel and launchers.
-    try addTarget(allocator, io, &targets, install_scope.system_root, "system kernel", true, true);
+    try addTarget(allocator, io, &targets, install_scope.systemRoot(allocator, env), "system kernel", true, true);
     for ([_][]const u8{ "hkm", "hkm-config" }) |name| {
-        const p = try std.fs.path.join(allocator, &.{ install_scope.system_bin_dir, name });
+        const p = try std.fs.path.join(allocator, &.{ install_scope.systemBinDir(allocator, env), name });
         try addTarget(allocator, io, &targets, p, "system launcher", false, true);
     }
 
@@ -548,6 +548,8 @@ test "removable accepts every real install path" {
 }
 
 test "the preserved registry directory is never itself a target" {
+    // Paths below are the Linux layout.
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     // The guarantee the whole command rests on. The userdata dir holds
     // projects.json; the legacy KERNEL sits inside it and must still go, so the
     // two paths are deliberately different and must not be confused.

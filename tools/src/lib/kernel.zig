@@ -162,7 +162,7 @@ pub fn resolve(allocator: std.mem.Allocator, io: Io, env: *EnvMap) !Resolved {
     }
 
     // 5. Default for a system package install (Linux .deb → /opt/hkm-kernel).
-    const def = try cliPathIn(allocator, io, install_scope.system_root);
+    const def = try cliPathIn(allocator, io, install_scope.systemRoot(allocator, env));
     return .{ .path = def, .source = .default, .exists = util.fileExists(io, def) };
 }
 
@@ -254,8 +254,9 @@ pub fn resolveHomeDetailed(allocator: std.mem.Allocator, io: Io, env: *EnvMap) !
 
     if (pin) |p| return .{ .root = p.value, .source = .kernel_home_config };
 
-    if (isKernelRoot(io, install_scope.system_root)) {
-        return .{ .root = install_scope.system_root, .source = .default };
+    const sys_root = install_scope.systemRoot(allocator, env);
+    if (isKernelRoot(io, sys_root)) {
+        return .{ .root = sys_root, .source = .default };
     }
     return .{ .root = null, .source = .default };
 }
@@ -286,7 +287,7 @@ pub fn sourceLabel(s: Source) []const u8 {
         .kernel_home_env => "HKM_KERNEL_HOME (exported)",
         .kernel_home_config => "HKM_KERNEL_HOME (config.env fallback)",
         .self_located => "self-located (relative to launcher)",
-        .default => "default (/opt/hkm-kernel)",
+        .default => if (install_scope.windows_layout) "default (%ProgramFiles%\\HKM\\hkm-kernel)" else "default (/opt/hkm-kernel)",
     };
 }
 

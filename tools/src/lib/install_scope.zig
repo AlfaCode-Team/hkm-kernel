@@ -6,6 +6,11 @@
 //!   system  .deb        /opt/hkm-kernel        + /usr/bin/{hkm,hkm-config}      root
 //!   user    tarball     ~/.local/lib/hkm-kernel + ~/.local/bin/{hkm,hkm-config}  no root
 //!
+//! Windows has its own pair (see `windows_layout`):
+//!
+//!   system  %ProgramFiles%\HKM\hkm-kernel           + %ProgramFiles%\HKM\hkm.exe   admin
+//!   user    %LOCALAPPDATA%\Programs\HKM\hkm-kernel + ...\Programs\HKM\hkm.exe    the .msi
+//!
 //! Both are legitimate and they COEXIST — a machine with a system install from
 //! an earlier deploy, plus a user install for day-to-day work, is the ordinary
 //! state, not a broken one. What was broken was that every part of the CLI
@@ -54,6 +59,10 @@ pub const Scope = enum {
     /// How that scope is installed — used in guidance, so it names the command
     /// the reader should actually run.
     pub fn how(self: Scope) []const u8 {
+        if (windows_layout) return switch (self) {
+            .system => "machine-wide (%ProgramFiles%\\HKM, needs admin)",
+            .user => "per-user (the .msi, no admin)",
+        };
         if (bundles_apps) return switch (self) {
             .system => "system-wide (/Applications, needs write access)",
             .user => "user-local (~/Applications, no root)",
@@ -101,8 +110,37 @@ pub fn macAppBinDir(allocator: std.mem.Allocator, root: ?[]const u8) ?[]const u8
     return std.fmt.allocPrint(allocator, "{s}/MacOS", .{contents}) catch null;
 }
 
+/// Does this platform use the Windows layout: hkm.exe in a folder with the
+/// kernel in `hkm-kernel\` beside it (the zip and the .msi both ship that)?
+///
+/// Reporting the Linux paths there listed `/opt/hkm-kernel` as the system scope
+/// and "(no HOME — user scope unresolvable)" as the user one - on a machine
+/// whose .msi install was working - because Windows has neither /opt nor HOME.
+pub const windows_layout = @import("builtin").os.tag == .windows;
+
 /// The system kernel root. Fixed by the .deb's own layout.
+///
+/// POSIX only: on Windows use systemRoot(), which reads %ProgramFiles%.
 pub const system_root = "/opt/hkm-kernel";
+
+/// The system kernel root for this platform.
+pub fn systemRoot(allocator: std.mem.Allocator, env: *EnvMap) []const u8 {
+    if (!windows_layout) return system_root;
+    return std.fs.path.join(allocator, &.{ windowsProgramFiles(env), "HKM", "hkm-kernel" }) catch system_root;
+}
+
+/// Where the system launcher lives on this platform.
+pub fn systemBinDir(allocator: std.mem.Allocator, env: *EnvMap) []const u8 {
+    if (!windows_layout) return system_bin_dir;
+    return std.fs.path.join(allocator, &.{ windowsProgramFiles(env), "HKM" }) catch system_bin_dir;
+}
+
+fn windowsProgramFiles(env: *EnvMap) []const u8 {
+    if (env.get("ProgramFiles")) |p| {
+        if (p.len > 0) return util.trimSlash(p);
+    }
+    return "C:\\Program Files";
+}
 
 /// Where the .deb puts the launcher.
 pub const system_bin_dir = "/usr/bin";
@@ -139,11 +177,13 @@ pub fn isSystemBinDir(dir: []const u8) bool {
 /// every user-scope path the command needs to REPORT belongs to the person who
 /// typed the command. Without this, `sudo hkm version` would claim there is no
 /// user install on a machine that has one.
+///
+/// On Windows HOME is normally unset: %USERPROFILE% is the home folder there.
 pub fn homeDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
     if (env.get("SUDO_USER")) |user| {
         if (util.sudoUserHome(allocator, user)) |h| return h;
     }
-    const home = env.get("HOME") orelse return null;
+    const home = env.get("HOME") orelse (if (windows_layout) env.get("USERPROFILE") else null) orelse return null;
     if (home.len == 0) return null;
     return util.trimSlash(home);
 }
@@ -152,9 +192,17 @@ pub fn homeDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
 ///
 /// Same variable tools/install.sh reads, so `--prefix /srv/hkm` and
 /// `HKM_PREFIX=/srv/hkm hkm upgrade` land in the same place.
+///
+/// On Windows the prefix is the folder holding hkm.exe: the .msi's
+/// %LOCALAPPDATA%\Programs\HKM, unless HKM_PREFIX names another.
 pub fn userPrefix(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
     if (env.get("HKM_PREFIX")) |p| {
         if (p.len > 0) return util.trimSlash(p);
+    }
+    if (windows_layout) {
+        const local = env.get("LOCALAPPDATA") orelse return null;
+        if (local.len == 0) return null;
+        return std.fs.path.join(allocator, &.{ util.trimSlash(local), "Programs", "HKM" }) catch null;
     }
     const home = homeDir(allocator, env) orelse return null;
     return std.fmt.allocPrint(allocator, "{s}/.local", .{home}) catch null;
@@ -170,12 +218,16 @@ pub fn userPrefix(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
 /// every probe, so it could only be reached through a pin; see legacyUserRoot.
 pub fn userRoot(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
     const prefix = userPrefix(allocator, env) orelse return null;
+    // Windows: hkm.exe and hkm-kernel\ side by side - the probe lib/kernel.zig
+    // makes for "<exe-dir>/hkm-kernel".
+    if (windows_layout) return std.fs.path.join(allocator, &.{ prefix, "hkm-kernel" }) catch null;
     return std.fmt.allocPrint(allocator, "{s}/lib/hkm-kernel", .{prefix}) catch null;
 }
 
 /// Where a user install puts its launchers: `<prefix>/bin`.
 pub fn userBinDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
     const prefix = userPrefix(allocator, env) orelse return null;
+    if (windows_layout) return prefix;
     return std.fmt.allocPrint(allocator, "{s}/bin", .{prefix}) catch null;
 }
 
@@ -185,6 +237,8 @@ pub fn userBinDir(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
 /// reported as having no user install — and so the migration can name it.
 /// Nothing writes here any more.
 pub fn legacyUserRoot(allocator: std.mem.Allocator, env: *EnvMap) ?[]const u8 {
+    // A Linux-installer artefact: nothing on Windows ever wrote there.
+    if (windows_layout) return null;
     if (env.get("XDG_DATA_HOME")) |x| {
         if (x.len > 0) return std.fmt.allocPrint(allocator, "{s}/hkm/kernel", .{util.trimSlash(x)}) catch null;
     }
@@ -258,20 +312,23 @@ pub fn detect(allocator: std.mem.Allocator, io: Io, env: *EnvMap, scope: Scope) 
     const maybe_root: ?[]const u8 = if (bundles_apps)
         macAppRoot(allocator, env, scope)
     else switch (scope) {
-        .system => system_root,
+        .system => systemRoot(allocator, env),
         .user => userRoot(allocator, env),
     };
     const bin_dir: ?[]const u8 = if (bundles_apps)
         macAppBinDir(allocator, maybe_root)
     else switch (scope) {
-        .system => system_bin_dir,
+        .system => systemBinDir(allocator, env),
         .user => userBinDir(allocator, env),
     };
 
     var out = Install{
         .scope = scope,
         .resolved = maybe_root != null,
-        .root = maybe_root orelse "(no HOME — user scope unresolvable)",
+        .root = maybe_root orelse if (windows_layout)
+            "(no LOCALAPPDATA — user scope unresolvable)"
+        else
+            "(no HOME — user scope unresolvable)",
         .bin_dir = bin_dir,
         .present = false,
         .version = null,
@@ -334,14 +391,29 @@ pub fn scopeOf(allocator: std.mem.Allocator, env: *EnvMap, root: []const u8) ?Sc
         return null;
     }
 
-    if (std.mem.eql(u8, r, system_root)) return .system;
+    if (samePath(r, systemRoot(allocator, env))) return .system;
     if (userRoot(allocator, env)) |u| {
-        if (std.mem.eql(u8, r, util.trimSlash(u))) return .user;
+        if (samePath(r, util.trimSlash(u))) return .user;
     }
     if (legacyUserRoot(allocator, env)) |u| {
-        if (std.mem.eql(u8, r, util.trimSlash(u))) return .user;
+        if (samePath(r, util.trimSlash(u))) return .user;
     }
     return null;
+}
+
+/// Path equality as this platform's filesystem sees it: Windows paths are not
+/// case-sensitive, and either slash separates.
+fn samePath(a: []const u8, b: []const u8) bool {
+    const x = util.trimSlash(a);
+    const y = util.trimSlash(b);
+    if (!windows_layout) return std.mem.eql(u8, x, y);
+    if (x.len != y.len) return false;
+    for (x, y) |p, q| {
+        const pn = if (p == '/') '\\' else std.ascii.toLower(p);
+        const qn = if (q == '/') '\\' else std.ascii.toLower(q);
+        if (pn != qn) return false;
+    }
+    return true;
 }
 
 /// The version to print for a kernel root: its stamped version, or a marker.
@@ -358,6 +430,8 @@ pub fn versionLabel(v: ?[]const u8) []const u8 {
 // ---------------------------------------------------------------------------
 
 test "the user kernel root is the path the launcher can self-locate" {
+    // The Linux layout; a Windows host has its own (tested below).
+    if (windows_layout) return error.SkipZigTest;
     // bin/ + lib/ side by side is what lib/kernel.zig probes as
     // "<parent-of-exe-dir>/lib/hkm-kernel". If this pairing drifts, a user
     // install becomes reachable only through a config pin — and a config pin is
@@ -375,6 +449,8 @@ test "the user kernel root is the path the launcher can self-locate" {
 }
 
 test "HKM_PREFIX relocates both halves together" {
+    // The Linux layout; a Windows host has its own (tested below).
+    if (windows_layout) return error.SkipZigTest;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -391,6 +467,8 @@ test "HKM_PREFIX relocates both halves together" {
 }
 
 test "sudo reports the invoking user's install, not root's" {
+    // The Linux layout; a Windows host has its own (tested below).
+    if (windows_layout) return error.SkipZigTest;
     // Under `sudo hkm version` HOME is /root. Resolving the user scope from it
     // would claim the machine has no user install while one sits in the home
     // directory of the person who typed the command.
@@ -428,6 +506,8 @@ test "SUDO_USER=root is not treated as a different user" {
 }
 
 test "scopeOf recognises both current roots and the legacy user one" {
+    // The Linux layout; a Windows host has its own (tested below).
+    if (windows_layout) return error.SkipZigTest;
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -484,6 +564,8 @@ test "an unstamped kernel says so rather than claiming to be unknown" {
 }
 
 test "an unresolvable user scope never resolves to the system paths" {
+    // The Linux layout; a Windows host has its own (tested below).
+    if (windows_layout) return error.SkipZigTest;
     // With no HOME and no HKM_PREFIX there is no user install to speak of. The
     // dangerous outcome is not "no result" but a SILENT fallback to /opt: `hkm
     // upgrade` would then write system-wide on behalf of a command whose whole
@@ -514,6 +596,8 @@ test "an unresolvable user scope never resolves to the system paths" {
 }
 
 test "each platform's scopes are the layout its installer actually writes" {
+    // The Linux layout; a Windows host has its own (tested below).
+    if (windows_layout) return error.SkipZigTest;
     // The pairing is the point: a home-directory install and a machine-wide one
     // that mirror each other. Naming the Linux pair on macOS is what made
     // `hkm doctor` report two absent installs beside a working bundle.
@@ -543,4 +627,48 @@ test "each platform's scopes are the layout its installer actually writes" {
         try std.testing.expectEqualStrings("/opt/hkm-kernel", system_root);
         try std.testing.expectEqualStrings("/home/tester/.local/lib/hkm-kernel", userRoot(a, &env).?);
     }
+}
+
+test "windows: the user scope is the .msi's folder, hkm.exe beside hkm-kernel" {
+    if (!windows_layout) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = EnvMap.init(a);
+    defer env.deinit();
+    try env.put("LOCALAPPDATA", "C:\\Users\\me\\AppData\\Local");
+    try env.put("ProgramFiles", "C:\\Program Files");
+
+    try std.testing.expectEqualStrings("C:\\Users\\me\\AppData\\Local\\Programs\\HKM\\hkm-kernel", userRoot(a, &env).?);
+    try std.testing.expectEqualStrings("C:\\Users\\me\\AppData\\Local\\Programs\\HKM", userBinDir(a, &env).?);
+    try std.testing.expectEqualStrings("C:\\Program Files\\HKM\\hkm-kernel", systemRoot(a, &env));
+    try std.testing.expectEqualStrings("C:\\Program Files\\HKM", systemBinDir(a, &env));
+    try std.testing.expect(legacyUserRoot(a, &env) == null);
+}
+
+test "windows: scopeOf ignores case and slash direction" {
+    if (!windows_layout) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = EnvMap.init(a);
+    defer env.deinit();
+    try env.put("LOCALAPPDATA", "C:\\Users\\me\\AppData\\Local");
+    try env.put("ProgramFiles", "C:\\Program Files");
+
+    try std.testing.expectEqual(Scope.user, scopeOf(a, &env, "c:/users/ME/appdata/local/programs/hkm/hkm-kernel/").?);
+    try std.testing.expectEqual(Scope.system, scopeOf(a, &env, "C:\\PROGRAM FILES\\HKM\\hkm-kernel").?);
+    try std.testing.expect(scopeOf(a, &env, "D:\\src\\hkm-kernel") == null);
+}
+
+test "windows: no LOCALAPPDATA leaves the user scope unresolved, never the system one" {
+    if (!windows_layout) return error.SkipZigTest;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = EnvMap.init(a);
+    defer env.deinit();
+    try std.testing.expect(userRoot(a, &env) == null);
+    try env.put("USERPROFILE", "C:\\Users\\me");
+    try std.testing.expectEqualStrings("C:\\Users\\me", homeDir(a, &env).?);
 }

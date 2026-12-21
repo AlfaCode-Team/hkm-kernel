@@ -1178,7 +1178,7 @@ fn installLauncher(
     }
 
     const bin_dir = switch (target) {
-        .system => install_scope.system_bin_dir,
+        .system => install_scope.systemBinDir(allocator, env),
         .user => install_scope.userBinDir(allocator, env) orelse {
             prompt.warn("could not determine a user bin directory (no HOME) — launcher not installed.");
             return;

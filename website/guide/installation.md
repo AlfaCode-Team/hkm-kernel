@@ -78,7 +78,8 @@ The launcher self-locates its kernel, so the bundle works from any directory.
 Download `hkm-kernel-<version>-windows-x64.msi` from [Releases](https://github.com/AlfaCode-Team/hkm-kernel/releases) and double-click it. You do not need PHP or Composer first; the installer gets them:
 
 - installs `hkm` and the kernel **for the current user** (no admin rights) into `%LOCALAPPDATA%\Programs\HKM`
-- downloads a private **PHP 8.4** into `HKM\php\` and writes its `php.ini` with the extensions the kernel needs (openssl, curl, mbstring, fileinfo, zip, pdo_mysql, pdo_sqlite)
+- downloads a private **PHP 8.4** into `HKM\php\` and writes its `php.ini` with the extensions the kernel needs (openssl, curl, mbstring, fileinfo, zip, pdo_mysql, pdo_sqlite), plus the optional ones the PHP download includes: **gd, intl, sodium** and **opcache**
+- downloads **redis** (`php_redis.dll`) built for that exact PHP from PHP's official Windows PECL builds. This step is optional: if it can't be downloaded, the install continues without it. Set `HKM_SKIP_REDIS=1` to skip it.
 - installs the Microsoft Visual C++ runtime if PHP needs it. That step asks for admin permission once.
 - downloads **Composer** into `HKM\composer\` and runs `composer install` for the kernel
 - adds `HKM`, `HKM\php` and `HKM\composer` to your user `PATH`, and sets `HKM_PHP_BIN` so `hkm` always uses that PHP, even if an older one is earlier on `PATH`
@@ -113,7 +114,7 @@ C:\hkm\hkm-kernel-win\hkm-kernel\install.bat
 You can also double-click `install.bat`. Its window stays open at the end so you can read the result. It:
 
 1. checks that `php` is on `PATH` and is 8.4.1 or newer
-2. creates `php.ini` next to `php.exe` if PHP runs without one, or turns on the missing `extension=` lines in the one it loads (keeping a `.hkm-backup` copy)
+2. creates `php.ini` next to `php.exe` if PHP runs without one, or turns on the missing `extension=` lines in the one it loads (keeping a `.hkm-backup` copy). This covers the required extensions and the optional gd, intl, sodium and opcache. It then downloads redis for your PHP, which is optional and skipped if it can't be found.
 3. runs `composer install`, downloading `composer.phar` if Composer is not installed
 4. adds the folder holding `hkm.exe` to your user `PATH` (skip this with `install.bat --no-path`)
 
@@ -161,7 +162,8 @@ The launcher **self-locates** the kernel by looking for `../lib/hkm-kernel` rela
 - No environment variables required on a standard install
 - Moving the bin/ and lib/ folders together keeps it working
 - Homebrew and the installer script handle the layout automatically
-- On Windows the layout is flatter: `hkm.exe` sits next to the `hkm-kernel\` folder (`%LOCALAPPDATA%\Programs\HKM\` for the `.msi`), and the launcher looks there first
+- On Windows the layout is flatter: `hkm.exe` sits next to the `hkm-kernel\` folder, and the launcher looks there first. `hkm doctor` reports two scopes there: **user**, `%LOCALAPPDATA%\Programs\HKM\hkm-kernel` (where the `.msi` installs), and **system**, `%ProgramFiles%\HKM\hkm-kernel` (for a machine-wide copy). `HKM_PREFIX` moves the user one. The config file is `%USERPROFILE%\.config\hkm\config.env`.
+- Swoole and OpenSwoole do not run on native Windows. Use WSL or Docker for the long-lived server.
 
 If you install to a non-standard location, set `HKM_KERNEL_HOME` to the kernel root for `hkm` to find it.
 
