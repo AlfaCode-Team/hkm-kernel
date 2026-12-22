@@ -104,8 +104,8 @@ pub fn build(b: *std.Build) void {
     unit_tests.root_module.addOptions("build_info", build_info);
     unit_tests.root_module.addImport("ppkg", ppkgModule(b, target, optimize));
 
-    // modules/hkm-ppkg keeps its own suite (77 tests, including the 5881-row
-    // differential corpus against Composer's own Semver). Running it from here
+    // modules/hkm-ppkg keeps its own suite (including the large differential
+    // corpus against Composer's own Semver). Running it from here
     // as well is deliberate: this is the tree that consumes it, so `zig build
     // test` in tools/ should fail when the package it depends on is broken —
     // not only when the seam between them is.
