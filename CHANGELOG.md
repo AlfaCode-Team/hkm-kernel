@@ -6,6 +6,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.8] - 2026-12-22
+
+### Fixed
+
+- **`hkm run --swoole` no longer says "OpenSwoole" when it runs Swoole.**
+  `app/swoole/index.php` runs on either extension (and on Windows only Swoole
+  exists), so the start-up lines now say "Swoole". The help text and the `-i`
+  picker say "Swoole / OpenSwoole".
+- **`hkm doctor` names the config file that really pins the userdata dir.**
+  "pinned by" was always `~/.config/hkm/config.env`. It is now the file that
+  was read, which on Windows is `%LOCALAPPDATA%\HKM\config.env`.
+
+## [1.22.7] - 2026-12-22
+
+### Added
+
+- **`app/swoole/index.php` runs on native Windows.** Swoole's Windows build
+  (which the installers add since 1.22.6) has no multi-process
+  `Swoole\Http\Server`: there is no `fork()`. When that class is missing but
+  `Swoole\Coroutine\Http\Server` is there, the entry point now boots the
+  kernel once and serves with the coroutine server instead. It is one process,
+  so `HKM_WORKERS`, `SWOOLE_DISPATCH_MODE`, `SWOOLE_MAX_REQUEST` and
+  `SWOOLE_DAEMONIZE` do not apply. Requests go through the kernel one at a
+  time, as in a single classic worker with coroutines off, unless
+  `SWOOLE_COROUTINE=true`. Both servers share one request handler, so they
+  answer identically. `hkm doctor` on Windows now describes this, instead of
+  sending you to WSL or Docker.
+
+  `Swoole\Coroutine\run()` turns on every runtime hook by default, and on
+  Windows the file hook makes `file_put_contents(..., LOCK_EX)` fail with
+  "Permission denied", which broke the kernel's manifest cache at boot. The
+  coroutine server keeps hooks at `SWOOLE_HOOK_FLAGS` (default 0), as the
+  classic server does; leave `SWOOLE_HOOK_FILE` out of that mask on Windows.
+
+  A project made before 1.22.7 keeps its old `app/swoole/index.php`: copy the
+  new one from the kernel's `templates/app/swoole/index.php` (replacing
+  `{{PROJECT_NAME}}`) to use this.
+
+## [1.22.6] - 2026-12-22
+
+### Added
+
+- **The Windows `.msi` asks who to install for.** After the licence page a new
+  page offers **Just me** (the default: `%LOCALAPPDATA%\Programs\HKM`, the user
+  PATH, no admin rights) or **Everyone on this computer** (`C:\Program
+  Files\HKM`, the machine PATH, a UAC prompt). Those are the two folders `hkm
+  doctor` already called the user and the system install. The package is now
+  dual-purpose (`Scope="perUserOrMachine"`): PATH, `HKM_PHP_BIN` and the setup
+  step (run as LocalSystem for "everyone") follow the choice. Silently, `/qn`
+  is "just me" and `ALLUSERS=1 /qn` is "everyone". An existing per-user
+  install is upgraded in place, as before.
+- **The Windows installers add swoole.** `install-php-check.php --swoole`
+  downloads `php_swoole.dll` built for that exact PHP from PHP's Windows PECL
+  builds, as `--redis` does for redis, and puts the libraries in that zip
+  (`brotlienc.dll`) next to `php.exe`. Swoole builds for native Windows since
+  6.x (OpenSwoole does not), but that build has only the coroutine server, not
+  the multi-process `Swoole\Http\Server` that `app/swoole/index.php` starts:
+  `hkm doctor` now says so, instead of "not on native Windows".
+  `HKM_SKIP_SWOOLE=1` skips the download.
+
+### Changed
+
+- **Windows keeps hkm's config and project registry in `%LOCALAPPDATA%\HKM`.**
+  They were in Linux-style folders in the home folder:
+  `%USERPROFILE%\.config\hkm\config.env` and, after `hkm-config check`,
+  `%USERPROFILE%\.local\share\hkm`. They are now
+  `%LOCALAPPDATA%\HKM\config.env` and `%LOCALAPPDATA%\HKM\data\`, outside the
+  program folder so an uninstall never touches them. The first `hkm` or
+  `hkm-config` run of 1.22.6 moves an existing config there, and moves
+  `projects.json` and `platform.json` with it when the registry was at the old
+  default. An explicit `XDG_CONFIG_HOME` / `XDG_DATA_HOME` still wins. `hkm
+  uninstall` uses the same definitions, so it keeps exactly those folders.
+
+### CI
+
+- The pull-request MSI check installs the `.msi` both ways, "just me" and
+  "everyone", through `.github/scripts/msi-scope-test.ps1`: each checks the
+  folder, PATH, `HKM_PHP_BIN`, `hkm doctor` and every extension (now including
+  swoole), then uninstalls and checks nothing is left.
+
 ## [1.22.5] - 2026-12-22
 
 ### Added

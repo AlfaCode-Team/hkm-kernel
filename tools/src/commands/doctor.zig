@@ -108,7 +108,7 @@ const preflight =
     \\printf("  memory_limit   %s\n", $ml === false ? 'unknown' : $ml);
     \\$optional = [
     \\  'redis'      => 'RedisCache plugin (cache + queue)',
-    \\  'swoole'     => 'OpenSwoole HTTP server (api face)',
+    \\  'swoole'     => 'Swoole HTTP server (api face)',
     \\  'openswoole' => 'OpenSwoole HTTP server (api face)',
     \\  'gd'         => 'image processing',
     \\  'intl'       => 'i18n / locale formatting',
@@ -126,13 +126,19 @@ const preflight =
     \\    if (in_array(strtolower($e), $loadedNames, true)) { return true; }
     \\    return strtolower($e) === 'opcache' && in_array('zend opcache', $loadedNames, true);
     \\};
-    \\// Swoole and OpenSwoole do not build for native Windows: say where they do
-    \\// run instead of listing them as something the installer missed.
-    \\$noWin = ['swoole', 'openswoole'];
+    \\// On native Windows: OpenSwoole has no build at all, and Swoole's (6.x,
+    \\// on IOCP) has the coroutine server but not the multi-process
+    \\// Swoole\\Http\\Server. app/swoole/index.php (1.22.7+) falls back to the
+    \\// coroutine one there; say what that means rather than "ready".
+    \\$win = PHP_OS_FAMILY === 'Windows';
     \\foreach ($optional as $e => $why) {
     \\    $state = $isLoaded($e) ? 'present' : 'absent';
-    \\    if ($state === 'absent' && PHP_OS_FAMILY === 'Windows' && in_array($e, $noWin, true)) {
-    \\        $why .= ' -- not on native Windows; use WSL or Docker';
+    \\    if ($win && $e === 'openswoole' && $state === 'absent') {
+    \\        $why .= ' -- no Windows build; swoole is the Windows one';
+    \\    } elseif ($win && $e === 'swoole' && $state === 'present' && !class_exists('Swoole\\Http\\Server')) {
+    \\        $why .= ' -- Windows build: app/swoole/index.php runs as ONE process (coroutine server)';
+    \\    } elseif ($win && $e === 'swoole' && $state === 'absent') {
+    \\        $why .= ' -- install.bat or the .msi adds it';
     \\    }
     \\    if ($e === 'opcache' && $state === 'present' && !filter_var(ini_get('opcache.enable'), FILTER_VALIDATE_BOOL)) {
     \\        $state = 'OFF';
@@ -339,8 +345,11 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
     const userdata = env.get("HKM_USERDATA_DIR");
     if (userdata) |ud| {
         prompt.item("userdata dir", ud);
+        // Name the file that actually pinned it: %LOCALAPPDATA%\HKM\config.env
+        // on Windows, ~/.config/hkm/config.env elsewhere.
+        const cfg_file = (try userconfig.path(allocator, env)) orelse "the config file";
         prompt.item("pinned by", if (userconfig.isFileSourced(env, "HKM_USERDATA_DIR"))
-            "~/.config/hkm/config.env"
+            cfg_file
         else
             "the environment (HKM_USERDATA_DIR)");
         prompt.item("writable", if (util.canWrite(io, ud)) "yes" else "NO — the registry cannot be updated");

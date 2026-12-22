@@ -15,7 +15,7 @@ HKM Kernel - Windows
        C:\hkm\hkm-kernel\install.bat
    It checks PHP, creates or updates php.ini to turn on the extensions the
    kernel needs (openssl, curl, mbstring, fileinfo, zip, a PDO driver) and the
-   optional gd, intl, sodium and opcache, downloads redis for your PHP,
+   optional gd, intl, sodium and opcache, downloads redis and swoole for your PHP,
    installs the PHP dependencies (vendor\ is not in the zip), and adds the
    folder holding hkm.exe to your user PATH (skip that with --no-path).
    If PHP lives under C:\Program Files, run it from an administrator terminal
