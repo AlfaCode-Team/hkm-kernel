@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a real engine. Their `work/` output is not tracked — 79 MB of realms,
   replicas and reports, rewritten on every run.
 
+- **`--json` for `hkm doctor` and `hkm list`.** `hkm doctor` is the command
+  another program most wants to read — a deploy gate, a provisioning script, a
+  CI job — and box drawing is not an interface. Every line now goes through one
+  writer: human mode prints exactly what it printed before, and `--json` emits
+  the same findings as data.
+
+- **The Zig unit suite runs on each host OS in CI.** The cross-compile job
+  proves the launcher builds for every target; it cannot prove the tests pass,
+  because a cross-compiled test binary does not run on the build host. The sync
+  engine makes that gap matter: it talks to the filesystem and to sockets,
+  which is exactly where Linux and macOS part company.
+
 ### Changed
 
 - **The sync SDKs are four repositories of their own**, no longer
@@ -46,6 +58,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same four sources Composer uses, including `COMPOSER_ROOT_VERSION` and the
   branch of the enclosing git working copy. Its `plugin-api-version` tracks
   Composer 2.11.
+
+- **Zig is pinned to 0.17.1, a release, in place of a dev snapshot.**
+  `tools/.zig-version` named `0.17.0-dev.657+2faf8debf`; a dev snapshot is not
+  fetchable for long and not reproducible at all.
+
+- **A new project gets one PSR-4 root, not two.** The scaffold registered both
+  `App\` and the project's own studly namespace for the same `src/`, so every
+  class had two valid names and no rule said which to use.
+
+- **One copy of the project template.** `tools/src/templates/` duplicated
+  everything under `templates/`, and the two had drifted — 25 of 107 files no
+  longer matched. The copy under `tools/src/` is gone.
 
 - **The documentation site pins Vite 6.** Ten advisories against `vite` and
   `esbuild` sit in `website/`, the worst of them an RCE through the dev server,
@@ -88,6 +112,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holding the C ABI and its implementation together. Removing a declaration
   from the header now fails it by name, and did nothing before. The engine
   suite goes from 199 tests to 386; all pass.
+
+- **An unknown flag is refused rather than ignored.** `hkm new`, `ui`,
+  `install`, `module` and `plugins` accepted any flag they did not recognise
+  and carried on, which turns a typo into the opposite of what was asked:
+  `hkm ui clean` deletes generated mirrors, `hkm plugins` runs migrations, and
+  `--dryrun` for `--dry-run` was a real run of the most destructive path. Each
+  command now declares the flags it takes and names the one it rejects.
+
+- **`hkm new .` no longer names the project ".".** The name defaulted to the
+  last path component, and scaffolding into the directory you are standing in
+  is the usual way to call it — so `"name": "."` reached `proj.json`.
+
+- **A leak found at teardown reaches the exit code.** `defer _ = long.deinit()`
+  discarded the allocator's verdict, so the inspector could report unfreed
+  memory and the process still exit 0 — the one case it exists to catch.
 
 - **Documentation that described code the kernel does not have.** Three pages
   documented absent behaviour, four fenced blocks tagged `php` were not PHP, the
