@@ -175,6 +175,70 @@ pub const Manager = struct {
     }
 };
 
+/// Set by `LongLived.deinit` when its allocator reported unfreed memory.
+///
+/// A process-level flag because the only consumer is `main`, which runs after
+/// the long-running command has already returned its exit code, and because
+/// there is at most one `LongLived` in a process by construction.
+///
+/// WHY IT EXISTS: `hkm sync serve` tears its allocator down with
+/// `defer _ = long.deinit()`, discarding the verdict, so the DebugAllocator
+/// printed a leak to stderr and `HKM_MEM_STRICT` — whose whole job is to turn
+/// a leak into a failing exit status that CI can see — did not fire for the
+/// one command in the tool that runs for weeks and is therefore the one where
+/// a leak actually matters.
+pub var long_lived_leaked: bool = false;
+
+/// A PROCESS-LIFETIME general-purpose allocator, for a command that RUNS
+/// rather than one that returns.
+///
+/// Every `hkm` command is handed a `CmdScope` arena, which is the right shape
+/// for a command that formats a few hundred strings and exits: freeing them
+/// one at a time is noise, and the arena drops the lot in a single call. It is
+/// the WRONG shape for a command that stays up for weeks — `hkm sync serve` —
+/// because `ArenaAllocator.free` is a no-op for anything but the most recent
+/// allocation. Every connection the server has finished with, every buffer it
+/// outgrew and every reply it has already sent stays resident until the
+/// process exits, so memory tracks the TOTAL work done rather than the work in
+/// flight.
+///
+/// That is not a hypothesis. Measured on a `--release=safe` build of the sync
+/// server: sixty connections that each sent one 4 MiB message took it from
+/// 2.4 MB of RSS to 328 MB, and idling did not bring it back.
+///
+/// A long-running command asks for this instead — a real allocator whose frees
+/// are real. Debug builds get the `DebugAllocator`, so a genuine leak in the
+/// server still fails loudly at exit; release builds get `smp_allocator`,
+/// which is the multi-threaded general-purpose allocator and the right thing
+/// for one task per connection to allocate from.
+pub const LongLived = struct {
+    gpa: if (conf.__DEBUG__) std.heap.DebugAllocator(.{}) else void,
+
+    pub fn init() LongLived {
+        return .{ .gpa = if (conf.__DEBUG__) .init else {} };
+    }
+
+    /// Borrows a pointer to THIS value, so call it once the value is at its
+    /// final address — the same hazard documented on `Manager.init`.
+    pub fn allocator(self: *LongLived) Allocator {
+        if (conf.__DEBUG__) return self.gpa.allocator();
+        return std.heap.smp_allocator;
+    }
+
+    pub fn deinit(self: *LongLived) Teardown {
+        if (conf.__DEBUG__) {
+            return switch (self.gpa.deinit()) {
+                .leak => {
+                    long_lived_leaked = true;
+                    return .leaked;
+                },
+                .ok => .ok,
+            };
+        }
+        return .ok;
+    }
+};
+
 /// A scratch arena for work that is freed all at once.
 ///
 /// Command code allocates a lot of short-lived strings (paths, formatted
