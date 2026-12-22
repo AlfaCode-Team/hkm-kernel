@@ -374,7 +374,7 @@ launcher for four targets and never executed `zig build test` anywhere. For an e
 whose risk surface is fsync, file locks, torn-tail recovery and socket deadlines — the
 places Linux and macOS differ most — a suite that only ever ran on one aarch64 Mac said
 very little about the Linux box it would be deployed to.
-→ A `zig-test` job runs the suite natively on `ubuntu-22.04` **and** `macos-14`, each in
+→ A `zig-test` job runs the suite natively on `ubuntu-22.04` **and** `macos-15`, each in
 Debug and ReleaseSafe, because ReleaseSafe changes inlining, allocation layout and timing
 and has already been the cheapest way to catch a dangling slice that Debug tolerated.
 
