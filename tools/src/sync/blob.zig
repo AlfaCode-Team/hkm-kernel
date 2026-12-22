@@ -1404,9 +1404,14 @@ fn sameHeader(a: Manifest, b: Manifest) bool {
 
 /// Flush a directory entry change. The rename or link is a change to the
 /// directory, and only a sync of the directory makes it survive a power cut.
+///
+/// `.iterate` is required for the handle to be fsync-able: without it std uses
+/// O_PATH where the platform has it, and fsync on an O_PATH descriptor fails
+/// with EBADF, which std treats as a programmer bug and panics on in debug.
+/// See the twin of this function in store.zig.
 fn syncDir(io: Io, path: []const u8) Error!void {
     if (@import("builtin").os.tag == .windows) return;
-    var d = Dir.cwd().openDir(io, path, .{}) catch return;
+    var d = Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
     defer d.close(io);
     const as_file: File = .{ .handle = d.handle, .flags = .{ .nonblocking = false } };
     as_file.sync(io) catch {};

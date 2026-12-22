@@ -1826,9 +1826,16 @@ fn lessThanString(_: void, a: []const u8, b: []const u8) bool {
 /// A directory has no `Io.File` of its own, but its handle is a file
 /// descriptor like any other on POSIX, and fsync on it is the documented way
 /// to flush a rename. Windows has no equivalent and needs none.
+///
+/// `.iterate` is what makes the handle fsync-able, and it is not optional.
+/// Without it std opens a directory with O_PATH wherever the platform has it,
+/// which is Linux: an O_PATH descriptor refers to the entry, not to an open
+/// file, so fsync answers EBADF. std classes EBADF as a programmer bug and
+/// PANICS on it in debug, so `catch {}` below never sees an error and cannot
+/// soften it. macOS has no O_PATH, which is why this read as portable.
 fn syncDir(io: Io, path: []const u8) !void {
     if (builtin.os.tag == .windows) return;
-    var d = Dir.cwd().openDir(io, path, .{}) catch return;
+    var d = Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
     defer d.close(io);
     const as_file: Io.File = .{ .handle = d.handle, .flags = .{ .nonblocking = false } };
     as_file.sync(io) catch {};
