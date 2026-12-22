@@ -182,7 +182,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         .swoole => {
             const entry = try std.fmt.allocPrint(allocator, "{s}/app/swoole/index.php", .{root});
             if (!util.fileExists(io, entry)) {
-                prompt.err(try std.fmt.allocPrint(allocator, "No OpenSwoole entry at {s}", .{entry}));
+                prompt.err(try std.fmt.allocPrint(allocator, "No Swoole entry at {s}", .{entry}));
                 return 1;
             }
             // The swoole entry reads SWOOLE_HOST/SWOOLE_PORT from env. Only
@@ -197,11 +197,11 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
 
             prompt.intro("hkm run");
             prompt.ok(try std.fmt.allocPrint(allocator, "project  {s}", .{root}));
-            prompt.note(try std.fmt.allocPrint(allocator, "starting OpenSwoole  {s}:{s}", .{
+            prompt.note(try std.fmt.allocPrint(allocator, "starting Swoole  {s}:{s}", .{
                 opts.host orelse env.get("SWOOLE_HOST") orelse "127.0.0.1",
                 opts.port orelse env.get("SWOOLE_PORT") orelse "9502",
             }));
-            prompt.outro("OpenSwoole HTTP server starting");
+            prompt.outro("Swoole HTTP server starting");
         },
         .cli, .worker => {
             const rel = if (opts.surface == .cli) "app/cli/run.php" else "app/worker/run.php";
@@ -346,7 +346,7 @@ fn pickProject(allocator: std.mem.Allocator, io: Io, env: *EnvMap) !?[]const u8 
 /// Available run surfaces, in menu order, with the enum each maps to.
 const surface_choices = [_]struct { label: []const u8, surface: Surface }{
     .{ .label = "serve   (PHP dev server)", .surface = .serve },
-    .{ .label = "swoole  (OpenSwoole server)", .surface = .swoole },
+    .{ .label = "swoole  (Swoole / OpenSwoole server)", .surface = .swoole },
     .{ .label = "cli     (app/cli/run.php)", .surface = .cli },
     .{ .label = "worker  (app/worker/run.php)", .surface = .worker },
 };
@@ -447,14 +447,14 @@ fn printHelp() void {
     prompt.item("  --pick, -i", "choose the project from the registry interactively");
     prompt.item("  --host=127.0.0.1", "interface to bind (default: 127.0.0.1)");
     prompt.item("  --port=8000", "port to listen on (default: 8000)");
-    prompt.item("  --swoole", "run app/swoole/index.php (OpenSwoole server)");
+    prompt.item("  --swoole", "run app/swoole/index.php (Swoole or OpenSwoole server)");
     prompt.item("  --cli [args…]", "run app/cli/run.php instead of serving");
     prompt.item("  --worker", "run app/worker/run.php instead of serving");
     prompt.blank();
     prompt.section("Examples");
     prompt.note("hkm run .");
     prompt.note("hkm run --pick           # pick from the list, then serve");
-    prompt.note("hkm run -i --swoole      # pick, then run with OpenSwoole");
+    prompt.note("hkm run -i --swoole      # pick, then run with Swoole");
     prompt.note("hkm run ./my-shop --port=9000");
     prompt.note("hkm run shop --host=0.0.0.0");
     prompt.note("hkm run shop --swoole --port=9502");

@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.8] - 2026-12-22
+
+### Fixed
+
+- **`hkm run --swoole` no longer says "OpenSwoole" when it runs Swoole.**
+  `app/swoole/index.php` runs on either extension (and on Windows only Swoole
+  exists), so the start-up lines now say "Swoole". The help text and the `-i`
+  picker say "Swoole / OpenSwoole".
+- **`hkm doctor` names the config file that really pins the userdata dir.**
+  "pinned by" was always `~/.config/hkm/config.env`. It is now the file that
+  was read, which on Windows is `%LOCALAPPDATA%\HKM\config.env`.
+
 ## [1.22.7] - 2026-12-22
 
 ### Added

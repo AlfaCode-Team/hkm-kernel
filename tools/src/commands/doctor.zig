@@ -345,8 +345,11 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
     const userdata = env.get("HKM_USERDATA_DIR");
     if (userdata) |ud| {
         prompt.item("userdata dir", ud);
+        // Name the file that actually pinned it: %LOCALAPPDATA%\HKM\config.env
+        // on Windows, ~/.config/hkm/config.env elsewhere.
+        const cfg_file = (try userconfig.path(allocator, env)) orelse "the config file";
         prompt.item("pinned by", if (userconfig.isFileSourced(env, "HKM_USERDATA_DIR"))
-            "~/.config/hkm/config.env"
+            cfg_file
         else
             "the environment (HKM_USERDATA_DIR)");
         prompt.item("writable", if (util.canWrite(io, ud)) "yes" else "NO — the registry cannot be updated");
