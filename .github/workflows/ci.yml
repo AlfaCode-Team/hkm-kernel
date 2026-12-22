@@ -145,6 +145,13 @@ jobs:
         run: ./tools/ci/setup-zig.sh
         env:
           ZIG_DIST_URL: ${{ vars.ZIG_DIST_URL }}
+      # ppkg's bridge tests run a real PHP plugin host and FAIL without one —
+      # `findPhp(...) orelse return error.PhpNotAvailable` is a failure, not a
+      # skip. The ubuntu image ships PHP, the macOS image does not, so six
+      # tests failed on macOS for want of an interpreter. Installing it keeps
+      # both halves of the matrix testing the same thing.
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: "8.4" }
       # A file missing from src/tests.zig still COMPILES — it just stops being
       # tested, silently. Cheap to check, and the only way the suite can shrink
       # without anyone noticing.
