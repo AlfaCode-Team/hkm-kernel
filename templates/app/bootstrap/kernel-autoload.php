@@ -13,7 +13,7 @@ declare(strict_types=1);
  *
  *   1. The FRAMEWORK KERNEL classes  → namespace AlfacodeTeam\PhpServicePlatform\Kernel\
  *   2. The PLUGINS you depend on      → namespace Plugins\
- *   3. YOUR project code              → namespace App\  and  <Studly>\  (this project's src/)
+ *   3. YOUR project code              → namespace <Studly>\  (this project's src/)
  *
  * -----------------------------------------------------------------------------
  *  WHY A CUSTOM AUTOLOAD FILE (the "hybrid global-kernel model")
@@ -27,7 +27,7 @@ declare(strict_types=1);
  * That means a single `require 'vendor/autoload.php'` is NOT enough — the kernel
  * may not live in this project's vendor at all. This file resolves both halves:
  *
- *   LOCAL vendor   → registers Plugins\ + your project PSR-4 (App\, <Studly>\)
+ *   LOCAL vendor   → registers Plugins\ + your project PSR-4 (<Studly>\)
  *   GLOBAL vendor  → registers the kernel namespace, only if not already loaded
  *
  * -----------------------------------------------------------------------------
@@ -83,7 +83,7 @@ if (!function_exists('hkm_require_kernel_autoload')) {
 
         // --- STEP 1: local vendor -------------------------------------------
         // Load this project's own vendor first. This registers Plugins\ and the
-        // project's PSR-4 roots (App\, <Studly>\). It MIGHT also already contain
+        // project's PSR-4 roots (<Studly>\). It MIGHT also already contain
         // the kernel (if you required it locally) — checked right after.
         $localVendor = dirname(__DIR__, 2) . '/vendor/autoload.php';
         if (is_file($localVendor)) {
