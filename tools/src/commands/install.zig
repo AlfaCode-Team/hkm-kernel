@@ -132,9 +132,7 @@ fn parse(args: []const []const u8) ?Options {
             i += 1;
             o.as = args[i];
         } else if (std.mem.startsWith(u8, a, "--")) {
-            // unknown flag — ignore so future flags don't hard-fail. Nothing
-            // this command does is destructive enough to warrant rejecting one
-            // the way `uninstall` does (see util.unknownFlag).
+            // Unreachable: every flag was checked against known_flags in run().
             continue;
         } else if (o.target.len == 0) {
             o.target = a;
@@ -181,7 +179,33 @@ fn printHelp() void {
     prompt.outro("Run this once after `git clone` / `git pull` on a machine new to the project");
 }
 
+/// Every flag this command accepts.
+///
+/// The old comment here argued that nothing `install` does is destructive
+/// enough to reject an unknown flag over. That is not quite true: it chowns a
+/// project tree, writes an APP_KEY and restores plugins, and FOUR of its flags
+/// exist only to suppress one of those — `--no-chmod`, `--no-key`,
+/// `--no-plugins`, `--no-register`. Ignoring a misspelled suppressor does the
+/// thing the operator explicitly said not to do, on their files.
+/// Exactly what `parse` below reads. `--no-interaction` appears further down as
+/// an argument passed to composer, not as a flag this command accepts.
+pub const known_flags = [_][]const u8{
+    "--as",        "--check",
+    "--help",      "-h",
+    "--no-chmod",  "--no-install",
+    "--no-key",    "--no-plugins",
+    "--no-register",
+    "--owner",     "--prod",
+    "--production", "--verify-plugins",
+};
+
 pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []const u8) !u8 {
+    if (util.unknownFlag(args[2..], &known_flags)) |bad| {
+        prompt.err(std.fmt.allocPrint(allocator, "unknown option: {s}", .{bad}) catch "unknown option");
+        prompt.hintLine("nothing was changed. `hkm install --help` lists the accepted flags.");
+        return 1;
+    }
+
     var opts = parse(args) orelse {
         prompt.err("--owner and --as need a value.");
         printHelp();
@@ -979,14 +1003,22 @@ fn ensureEnv(allocator: std.mem.Allocator, io: Io, root: []const u8) !void {
     const key = try allocator.alloc(u8, Enc.calcSize(raw.len));
     _ = Enc.encode(key, &raw);
 
+    // Rewrite the line the kernel will actually read — the LAST active
+    // assignment — and leave every other line byte-for-byte alone.
+    const target = activeAppKeyLine(content);
     var out: std.ArrayList(u8) = .empty;
     var replaced = false;
     var it = std.mem.splitScalar(u8, content, '\n');
+    var idx: usize = 0;
     var first = true;
-    while (it.next()) |line| {
+    while (it.next()) |line| : (idx += 1) {
         if (!first) try out.append(allocator, '\n');
         first = false;
-        if (!replaced and std.mem.startsWith(u8, line, "APP_KEY=")) {
+        if (target != null and idx == target.?) {
+            // Keep an `export ` prefix if the line had one.
+            if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "export ")) {
+                try out.appendSlice(allocator, "export ");
+            }
             try out.appendSlice(allocator, "APP_KEY=");
             try out.appendSlice(allocator, key);
             replaced = true;
@@ -1006,16 +1038,52 @@ fn ensureEnv(allocator: std.mem.Allocator, io: Io, root: []const u8) !void {
     prompt.ok("Generated APP_KEY in .env (chmod 600)");
 }
 
+/// Index of the line holding the ACTIVE `APP_KEY=` assignment, or null.
+///
+/// The LAST one, not the first, and that distinction is the whole point:
+/// `.env` parsers take the last active assignment (see the kernel's
+/// `Daemon/EnvSeeder::currentValue`, which documents the same rule), and a
+/// duplicated key is easy to end up with — appending to `.env` is how most
+/// people add a variable. Reading the first meant `install` could report
+/// "APP_KEY already set" while the value the kernel actually reads was blank,
+/// or write a fresh key into a line the kernel then ignores.
+///
+/// A commented line is not an assignment; an `export ` prefix is one, because
+/// the kernel's own parser accepts it.
+fn activeAppKeyLine(content: []const u8) ?usize {
+    var found: ?usize = null;
+    var it = std.mem.splitScalar(u8, content, '\n');
+    var idx: usize = 0;
+    while (it.next()) |raw| : (idx += 1) {
+        var line = std.mem.trim(u8, raw, " \t\r");
+        if (std.mem.startsWith(u8, line, "export ")) {
+            line = std.mem.trimStart(u8, line["export ".len..], " \t");
+        }
+        if (std.mem.startsWith(u8, line, "APP_KEY=")) found = idx;
+    }
+    return found;
+}
+
+/// The value of the active `APP_KEY=` assignment, or null when there is none.
+fn activeAppKeyValue(content: []const u8) ?[]const u8 {
+    const want = activeAppKeyLine(content) orelse return null;
+    var it = std.mem.splitScalar(u8, content, '\n');
+    var idx: usize = 0;
+    while (it.next()) |raw| : (idx += 1) {
+        if (idx != want) continue;
+        var line = std.mem.trim(u8, raw, " \t\r");
+        if (std.mem.startsWith(u8, line, "export ")) {
+            line = std.mem.trimStart(u8, line["export ".len..], " \t");
+        }
+        return line["APP_KEY=".len..];
+    }
+    return null;
+}
+
 /// True when .env already has a non-blank `APP_KEY=` value.
 fn hasNonEmptyAppKey(content: []const u8) bool {
-    var it = std.mem.splitScalar(u8, content, '\n');
-    while (it.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \t\r");
-        if (std.mem.startsWith(u8, line, "APP_KEY=")) {
-            return line.len > "APP_KEY=".len;
-        }
-    }
-    return false;
+    const value = activeAppKeyValue(content) orelse return false;
+    return std.mem.trim(u8, value, " \t\r\"'").len > 0;
 }
 
 // --------------------------------------------------------------------------
@@ -1133,4 +1201,248 @@ test "skipped protects .git and nothing else" {
     try std.testing.expect(!skipped("var"));
     try std.testing.expect(!skipped(".env"));
     try std.testing.expect(!skipped("vendor"));
+}
+
+const testing = std.testing;
+
+test "a mistyped install suppressor is refused, not ignored" {
+    // Four of this command's flags exist only to stop it doing something to the
+    // operator's files — chown the tree, write an APP_KEY, restore plugins,
+    // register the project. The old parser ignored an unknown `--`, so a
+    // misspelled suppressor did the thing the operator said not to do.
+    try testing.expectEqualStrings(
+        "--no-chown",
+        util.unknownFlag(&.{ "install", "--no-chown" }, &known_flags).?,
+    );
+    try testing.expectEqualStrings(
+        "--nochmod",
+        util.unknownFlag(&.{ "install", "--nochmod" }, &known_flags).?,
+    );
+    try testing.expectEqualStrings(
+        "--no-plugin",
+        util.unknownFlag(&.{ "install", "/srv/app", "--no-plugin" }, &known_flags).?,
+    );
+    try testing.expectEqualStrings(
+        "--dry-run",
+        util.unknownFlag(&.{ "install", "--dry-run" }, &known_flags).?,
+    );
+}
+
+test "every flag install's own parser reads is accepted" {
+    const accepted = [_][]const u8{
+        "--as",         "--check",
+        "--help",       "-h",
+        "--no-chmod",   "--no-install",
+        "--no-key",     "--no-plugins",
+        "--no-register", "--owner",
+        "--prod",       "--production",
+        "--verify-plugins",
+    };
+    for (accepted) |flag| {
+        try testing.expect(util.unknownFlag(&.{flag}, &known_flags) == null);
+    }
+    try testing.expect(util.unknownFlag(&.{ "install", "--owner", "www-data", "--as", "hkm" }, &known_flags) == null);
+    try testing.expect(util.unknownFlag(&.{"--owner=www-data"}, &known_flags) == null);
+}
+
+const testfs = @import("../lib/testfs.zig");
+
+test "parse reads the target, the suppressors and every valued flag" {
+    const plain = parse(&.{ "hkm", "install" }).?;
+    try testing.expectEqualStrings("", plain.target); // "" = cwd
+    try testing.expect(plain.register and plain.key and plain.install and plain.plugins and plain.chmod);
+    try testing.expect(!plain.production and !plain.check and !plain.verify_plugins);
+    try testing.expect(plain.owner == null and plain.as == null);
+
+    const target = parse(&.{ "hkm", "install", "/srv/www/shop" }).?;
+    try testing.expectEqualStrings("/srv/www/shop", target.target);
+
+    // The first positional is the target; a second one must not replace it.
+    const two = parse(&.{ "hkm", "install", "shop", "extra" }).?;
+    try testing.expectEqualStrings("shop", two.target);
+
+    const off = parse(&.{ "hkm", "install", "--no-register", "--no-key", "--no-install", "--no-plugins", "--no-chmod" }).?;
+    try testing.expect(!off.register and !off.key and !off.install and !off.plugins and !off.chmod);
+
+    // Both spellings of production, and both forms of each valued flag.
+    try testing.expect(parse(&.{ "hkm", "install", "--prod" }).?.production);
+    try testing.expect(parse(&.{ "hkm", "install", "--production" }).?.production);
+    try testing.expectEqualStrings("deploy:www-data", parse(&.{ "hkm", "install", "--owner=deploy:www-data" }).?.owner.?);
+    try testing.expectEqualStrings("deploy:www-data", parse(&.{ "hkm", "install", "--owner", "deploy:www-data" }).?.owner.?);
+    try testing.expectEqualStrings("nginx", parse(&.{ "hkm", "install", "--check", "--as=nginx" }).?.as.?);
+    try testing.expectEqualStrings("nginx", parse(&.{ "hkm", "install", "--check", "--as", "nginx" }).?.as.?);
+}
+
+test "parse refuses a valued flag with nothing after it" {
+    // Without this, `--owner` at the end of argv would chown to whatever the
+    // next thing happened to be, or to nothing at all.
+    try testing.expect(parse(&.{ "hkm", "install", "--owner" }) == null);
+    try testing.expect(parse(&.{ "hkm", "install", "--as" }) == null);
+    // …but a value that merely looks like a flag is still a value.
+    try testing.expectEqualStrings("--odd", parse(&.{ "hkm", "install", "--owner", "--odd" }).?.owner.?);
+}
+
+test "basename takes the last component, trailing slashes and all" {
+    try testing.expectEqualStrings("shop", basename("/srv/www/shop"));
+    try testing.expectEqualStrings("shop", basename("/srv/www/shop/"));
+    try testing.expectEqualStrings("shop", basename("shop"));
+    try testing.expectEqualStrings("", basename("/"));
+}
+
+test "the active APP_KEY is the LAST assignment, the way the kernel reads it" {
+    // The kernel's own Daemon/EnvSeeder documents the rule: `.env` parsers take
+    // the last active assignment. Reading the first meant this command could
+    // report a key was set while the value the kernel reads was blank — and
+    // could write a fresh key into a line the kernel then ignores.
+    try testing.expect(!hasNonEmptyAppKey("APP_KEY=\n"));
+    try testing.expect(hasNonEmptyAppKey("APP_KEY=abc\n"));
+
+    // Blank first, real second → there IS a key.
+    try testing.expect(hasNonEmptyAppKey("APP_KEY=\nDB_HOST=x\nAPP_KEY=real\n"));
+    // Real first, blank second → there is NOT. This is the dangerous direction:
+    // the app boots with no key while the file looks fine from the top.
+    try testing.expect(!hasNonEmptyAppKey("APP_KEY=real\nDB_HOST=x\nAPP_KEY=\n"));
+
+    // A commented line is not an assignment, in either position.
+    try testing.expect(!hasNonEmptyAppKey("# APP_KEY=commented\n"));
+    try testing.expect(hasNonEmptyAppKey("APP_KEY=real\n# APP_KEY=\n"));
+
+    // The kernel's parser accepts `export `, so this one must too.
+    try testing.expect(hasNonEmptyAppKey("export APP_KEY=real\n"));
+    try testing.expect(!hasNonEmptyAppKey("export APP_KEY=\n"));
+
+    // A key of only quotes or spaces is not a key.
+    try testing.expect(!hasNonEmptyAppKey("APP_KEY=\"\"\n"));
+    try testing.expect(!hasNonEmptyAppKey("APP_KEY=   \n"));
+    try testing.expect(!hasNonEmptyAppKey("APP_KEY='' \n"));
+
+    // No APP_KEY line at all.
+    try testing.expect(!hasNonEmptyAppKey("DB_HOST=x\n"));
+    try testing.expect(!hasNonEmptyAppKey(""));
+    // A key whose NAME merely starts the same way is a different variable.
+    try testing.expect(!hasNonEmptyAppKey("APP_KEYRING=abc\n"));
+
+    // activeAppKeyLine reports the index of the line that wins.
+    try testing.expectEqual(@as(?usize, 2), activeAppKeyLine("APP_KEY=\nX=1\nAPP_KEY=real\n"));
+    try testing.expectEqual(@as(?usize, null), activeAppKeyLine("# APP_KEY=x\n"));
+}
+
+test "ensureEnv seeds .env from the example and writes the key the kernel will read" {
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "install-env");
+    defer tree.deinit();
+
+    // 1. No .env at all → copied from .env.example, then keyed.
+    _ = try tree.write(".env.example", "APP_NAME=shop\nAPP_KEY=\nDB_HOST=localhost\n");
+    try ensureEnv(tree.allocator, tree.io, tree.root);
+
+    const seeded = try tree.read(".env");
+    try testing.expect(hasNonEmptyAppKey(seeded));
+    // Everything else is preserved, byte for byte.
+    try testing.expect(std.mem.indexOf(u8, seeded, "APP_NAME=shop") != null);
+    try testing.expect(std.mem.indexOf(u8, seeded, "DB_HOST=localhost") != null);
+    // The example itself is never keyed — it is committed.
+    try testing.expectEqualStrings("APP_NAME=shop\nAPP_KEY=\nDB_HOST=localhost\n", try tree.read(".env.example"));
+
+    // 2. A key already there is left exactly as it was.
+    const before = try tree.read(".env");
+    try ensureEnv(tree.allocator, tree.io, tree.root);
+    try testing.expectEqualStrings(before, try tree.read(".env"));
+}
+
+test "ensureEnv keys the last APP_KEY line, not the first" {
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "install-env-dup");
+    defer tree.deinit();
+
+    _ = try tree.write(".env", "APP_KEY=stale\nDB_HOST=x\nAPP_KEY=\n");
+    try ensureEnv(tree.allocator, tree.io, tree.root);
+
+    const after = try tree.read(".env");
+    // The stale first line is untouched…
+    try testing.expect(std.mem.indexOf(u8, after, "APP_KEY=stale") != null);
+    // …and the line the kernel reads now carries a real key.
+    try testing.expect(hasNonEmptyAppKey(after));
+    try testing.expect(!std.mem.endsWith(u8, after, "APP_KEY=\n"));
+    // Exactly two APP_KEY lines still: nothing was appended.
+    var count: usize = 0;
+    var it = std.mem.splitScalar(u8, after, '\n');
+    while (it.next()) |l| {
+        if (std.mem.startsWith(u8, std.mem.trim(u8, l, " \t\r"), "APP_KEY=")) count += 1;
+    }
+    try testing.expectEqual(@as(usize, 2), count);
+}
+
+test "ensureEnv leaves a .env with no APP_KEY line alone rather than guessing" {
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "install-env-nokey");
+    defer tree.deinit();
+
+    _ = try tree.write(".env", "DB_HOST=x\n");
+    try ensureEnv(tree.allocator, tree.io, tree.root);
+    // Appending one would put it after a section the operator organised, and
+    // the warning tells them to add it; silently rewriting the file does not.
+    try testing.expectEqualStrings("DB_HOST=x\n", try tree.read(".env"));
+}
+
+test "readManifest falls back to the directory name when proj.json is unusable" {
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "install-manifest");
+    defer tree.deinit();
+
+    // No proj.json: the name comes from the directory, which is what the
+    // registry entry would otherwise be written under as an empty string.
+    const none = try readManifest(tree.allocator, tree.io, tree.root);
+    try testing.expectEqualStrings(basename(tree.root), none.name);
+    try testing.expectEqualStrings("1.0.0", none.version);
+    try testing.expectEqual(@as(usize, 0), none.domains.len);
+
+    // Malformed JSON: same fallback, no crash — a half-written proj.json must
+    // not abort an install that still has useful work to do.
+    _ = try tree.write("proj.json", "{ not json");
+    const broken = try readManifest(tree.allocator, tree.io, tree.root);
+    try testing.expectEqualStrings(basename(tree.root), broken.name);
+
+    // A JSON document that is not an object.
+    _ = try tree.write("proj.json", "[1,2,3]");
+    const arr = try readManifest(tree.allocator, tree.io, tree.root);
+    try testing.expectEqualStrings(basename(tree.root), arr.name);
+
+    // Wrong types for the fields it reads are ignored field by field.
+    _ = try tree.write("proj.json",
+        \\{"name": 7, "version": null, "domains": "a.test"}
+    );
+    const typed = try readManifest(tree.allocator, tree.io, tree.root);
+    try testing.expectEqualStrings(basename(tree.root), typed.name);
+    try testing.expectEqualStrings("1.0.0", typed.version);
+    try testing.expectEqual(@as(usize, 0), typed.domains.len);
+
+    // The real thing.
+    _ = try tree.write("proj.json",
+        \\{"name": "shop", "version": "2.1.0", "domains": ["shop.test", "www.shop.test", 7, null]}
+    );
+    const ok = try readManifest(tree.allocator, tree.io, tree.root);
+    try testing.expectEqualStrings("shop", ok.name);
+    try testing.expectEqualStrings("2.1.0", ok.version);
+    // Non-string entries are dropped, not counted: the registry and `hkm doctor`
+    // compare these counts, so a null in the array must not inflate one side.
+    try testing.expectEqual(@as(usize, 2), ok.domains.len);
+    try testing.expectEqualStrings("shop.test", ok.domains[0]);
+}
+
+test "ensureRuntimeDirs creates every gitignored runtime path, idempotently" {
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "install-dirs");
+    defer tree.deinit();
+
+    const made = try ensureRuntimeDirs(tree.allocator, tree.io, tree.root);
+    try testing.expect(made > 0);
+    // These are the paths a git clone never carries, and the ones whose absence
+    // shows up as a 500 at the first request rather than at install time.
+    for ([_][]const u8{ "var/cache", "var/logs", "userdata/storage" }) |rel| {
+        try testing.expect(tree.exists(rel));
+    }
+
+    // Running twice creates nothing new and still does not fail.
+    try testing.expectEqual(@as(usize, 0), try ensureRuntimeDirs(tree.allocator, tree.io, tree.root));
 }
