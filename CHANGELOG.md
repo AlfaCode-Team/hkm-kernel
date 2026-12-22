@@ -6,6 +6,133 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-22
+
+### Added
+
+- **The device-sync engine is in the repository.** `tools/src/sync/` — the CRDT
+  fold, hybrid logical clocks, the line protocol, the WebSocket and HTTP
+  transports, the store, the server and the edge — together with the `hkm sync`
+  command and the C ABI in `capi.zig`. It had been built in a working tree and
+  never committed.
+
+  `include/hkmsync.h` is that ABI, and it lands with the engine because it is
+  the authority the bindings are written against: `capi.zig` asserts at TEST
+  time that every `export fn` it declares appears in the header, and reads the
+  header to do it. Until now neither file was tracked, so on a fresh clone the
+  one check that keeps the ABI and its implementation in step could not run.
+
+  `ci/check-test-manifest.sh` now performs the directory walk that catches a
+  source file missing from `src/tests.zig`. That check was a shell snippet in a
+  comment; a file absent from the manifest still compiles and simply stops
+  being tested.
+
+  The scenario drivers under `test/sync-{feature,manual,tutorial}/` run against
+  a real engine. Their `work/` output is not tracked — 79 MB of realms,
+  replicas and reports, rewritten on every run.
+
+- **`--json` for `hkm doctor` and `hkm list`.** `hkm doctor` is the command
+  another program most wants to read — a deploy gate, a provisioning script, a
+  CI job — and box drawing is not an interface. Every line now goes through one
+  writer: human mode prints exactly what it printed before, and `--json` emits
+  the same findings as data.
+
+- **The Zig unit suite runs on each host OS in CI.** The cross-compile job
+  proves the launcher builds for every target; it cannot prove the tests pass,
+  because a cross-compiled test binary does not run on the build host. The sync
+  engine makes that gap matter: it talks to the filesystem and to sockets,
+  which is exactly where Linux and macOS part company.
+
+### Changed
+
+- **The sync SDKs are four repositories of their own**, no longer
+  `tools/sdk/`: `hkm-sync-csharp`, `hkm-sync-js`, `hkm-sync-kotlin` and
+  `hkm-sync-php`. The kernel keeps the engine and the header; the clients ship
+  on their own ecosystems' cadences. The C# binding carries a committed copy of
+  `hkmsync.h` and its CI fails when that copy and the kernel's differ, so the
+  header stays one file with one owner.
+
+- **`hkm ppkg` is v0.4.0.** A `path` repository's `options` were parsed and then
+  dropped, so `symlink`, `relative`, `reference` and `versions` had no effect.
+  All four are read now, and the version a path package receives follows the
+  same four sources Composer uses, including `COMPOSER_ROOT_VERSION` and the
+  branch of the enclosing git working copy. Its `plugin-api-version` tracks
+  Composer 2.11.
+
+- **Zig is pinned to 0.17.1, a release, in place of a dev snapshot.**
+  `tools/.zig-version` named `0.17.0-dev.657+2faf8debf`; a dev snapshot is not
+  fetchable for long and not reproducible at all.
+
+- **A new project gets one PSR-4 root, not two.** The scaffold registered both
+  `App\` and the project's own studly namespace for the same `src/`, so every
+  class had two valid names and no rule said which to use.
+
+- **One copy of the project template.** `tools/src/templates/` duplicated
+  everything under `templates/`, and the two had drifted — 25 of 107 files no
+  longer matched. The copy under `tools/src/` is gone.
+
+- **The documentation site pins Vite 6.** Ten advisories against `vite` and
+  `esbuild` sit in `website/`, the worst of them an RCE through the dev server,
+  and no stable VitePress reaches a patched release: 1.6.4 asks for
+  `vite ^5.4.14` and every fix landed in 6.x. An `overrides` block takes
+  vite 6.4.6 and esbuild 0.25.12. The generated site is unchanged — all 71
+  pages and 163 assets byte-identical once content hashes are normalised.
+
+### Fixed
+
+- **PHP's own `\DomainException` is a 422, not a 500.** The Domain layer may
+  import nothing outside `Domain/`, so PHP's built-in is the only exception a
+  conforming domain layer can throw, and the documentation already promised
+  `DomainException → 422 → info`. The kernel did not keep that promise:
+  `FrameworkException` extends `\RuntimeException` and PHP's extends
+  `\LogicException`, so the two are disjoint and the classifier — which named
+  only the kernel's — let the built-in fall through to `default`, at severity
+  CRITICAL and status 500, with the message replaced by "An internal error
+  occurred" whenever `APP_DEBUG` was off.
+
+  Both consequences were live. Ordinary refusals paged somebody, and a day of
+  them buried the real faults; and the sentence a domain rule exists to say was
+  visible in development and gone in production. It is now named on the same
+  terms as the kernel's own: 422, severity info, message returned under the code
+  `domain_rule`. `ERROR_STATUS_LEGACY=1` restores the 1.17 mapping.
+
+- **187 tests in the sync engine were never compiled, so never run.**
+  `src/sync/root.zig` is the engine's test aggregator and `src/tests.zig`
+  reaches the engine through it, on the stated grounds that the root
+  "references every one of its files". It did not: `blob`, `capi`, `cloud`,
+  `discovery`, `edge`, `notify`, `query` and `seq` were named by no aggregator,
+  and Zig analyses a file only when something references it — so `zig build
+  test` reported a green suite that had never seen them.
+  `ci/check-test-manifest.sh` did not catch it either, because it treats a
+  directory as covered once that directory's `root.zig` is in the manifest, and
+  nothing checked whether the root names its neighbours.
+
+  `capi.zig` is the costly one: its "every exported function in this file is
+  declared in the header" test reads `include/hkmsync.h` and is the only thing
+  holding the C ABI and its implementation together. Removing a declaration
+  from the header now fails it by name, and did nothing before. The engine
+  suite goes from 199 tests to 386; all pass.
+
+- **An unknown flag is refused rather than ignored.** `hkm new`, `ui`,
+  `install`, `module` and `plugins` accepted any flag they did not recognise
+  and carried on, which turns a typo into the opposite of what was asked:
+  `hkm ui clean` deletes generated mirrors, `hkm plugins` runs migrations, and
+  `--dryrun` for `--dry-run` was a real run of the most destructive path. Each
+  command now declares the flags it takes and names the one it rejects.
+
+- **`hkm new .` no longer names the project ".".** The name defaulted to the
+  last path component, and scaffolding into the directory you are standing in
+  is the usual way to call it — so `"name": "."` reached `proj.json`.
+
+- **A leak found at teardown reaches the exit code.** `defer _ = long.deinit()`
+  discarded the allocator's verdict, so the inspector could report unfreed
+  memory and the process still exit 0 — the one case it exists to catch.
+
+- **Documentation that described code the kernel does not have.** Three pages
+  documented absent behaviour, four fenced blocks tagged `php` were not PHP, the
+  `hkm ppkg` page described v0.1.0 and contradicted the tool, and
+  `module.json`'s `documentation` key accepts an array as well as a string.
+
 ## [1.22.8] - 2026-12-22
 
 ### Fixed

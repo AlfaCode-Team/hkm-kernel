@@ -99,13 +99,20 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/tests.zig"),
             .target = target,
             .optimize = optimize,
+            // The sync engine reaches libc directly: capi.zig hands memory to a
+            // C caller through std.heap.c_allocator, and discovery.zig declares
+            // socket() itself. Only the TEST build pulls those two in — the
+            // launcher never references them — so the requirement lands here and
+            // nowhere else. macOS links libc whatever we say, which is why this
+            // compiled there and failed only on Linux.
+            .link_libc = true,
         }),
     });
     unit_tests.root_module.addOptions("build_info", build_info);
     unit_tests.root_module.addImport("ppkg", ppkgModule(b, target, optimize));
 
-    // modules/hkm-ppkg keeps its own suite (77 tests, including the 5881-row
-    // differential corpus against Composer's own Semver). Running it from here
+    // modules/hkm-ppkg keeps its own suite (including the large differential
+    // corpus against Composer's own Semver). Running it from here
     // as well is deliberate: this is the tree that consumes it, so `zig build
     // test` in tools/ should fail when the package it depends on is broken —
     // not only when the seam between them is.
@@ -113,11 +120,21 @@ pub fn build(b: *std.Build) void {
         .root_module = ppkgModule(b, target, optimize),
     });
 
+    // Several of those tests read ppkg's OWN tree through Dir.cwd(): the
+    // embedded plugin runtime under src/res/plugin, src/bridge.zig, and the
+    // Composer corpus under test/parity/. A run artifact inherits the build's
+    // working directory, which here is tools/, so each of those paths resolves
+    // against the wrong root and the test fails for a reason that has nothing
+    // to do with the code under it. Run it from the package's own root, which
+    // is where its own CI runs it and where those paths mean what they say.
+    const run_ppkg_tests = b.addRunArtifact(ppkg_tests);
+    run_ppkg_tests.setCwd(b.path("../modules/hkm-ppkg"));
+
     const run_unit_tests = b.addRunArtifact(unit_tests);
     const test_step = b.step("test", "Run the tools unit tests");
     test_step.dependOn(&run_unit_tests.step);
     test_step.dependOn(&b.addRunArtifact(stamp_tests).step);
-    test_step.dependOn(&b.addRunArtifact(ppkg_tests).step);
+    test_step.dependOn(&run_ppkg_tests.step);
 
     // ── Stamp the version into composer.json ────────────────────────────────
     //

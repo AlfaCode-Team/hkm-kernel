@@ -124,6 +124,8 @@ final class ErrorStage implements HttpStageContract
             $e instanceof ValidationException,
             $e instanceof ServiceException => 422,
             $e instanceof DomainException && !$legacy => 422,
+            // PHP's own, on the same terms — see ErrorClassifier::severityFor().
+            $e instanceof \DomainException && !$legacy => 422,
             // A lost optimistic-lock race or a lock wait that timed out is a
             // conflict the client can retry, not a server fault.
             ($e instanceof OptimisticLockException || $e instanceof LockTimeoutException) && !$legacy => 409,
@@ -154,6 +156,24 @@ final class ErrorStage implements HttpStageContract
         }
         if ($mask && $e instanceof OptimisticLockException) {
             return ['code' => $e->layer ?: 'conflict', 'message' => 'This record was changed by someone else. Reload and try again.'];
+        }
+
+        // PHP's own DomainException, whose MESSAGE is the point of it.
+        //
+        // Unlike a RepositoryException's, a domain refusal is written for the
+        // person who hit the rule and tells them what to do about it. Falling
+        // through to the generic arm below replaced "15,000 of 15,000 is still
+        // owed, so the patient has to settle it at the cashier" with "An
+        // internal error occurred" on every deployment with APP_DEBUG off —
+        // which is every real one. The sentence was visible in development and
+        // gone in production, so the screens that depend on it looked correct
+        // right up until they were in front of a patient.
+        //
+        // Nothing is leaked by this that the kernel's own DomainException does
+        // not already return on the arm below: both are domain rules, both are
+        // severity info, and neither carries an internal detail by convention.
+        if ($e instanceof \DomainException && !ErrorClassifier::legacyMapping()) {
+            return ['code' => 'domain_rule', 'message' => $e->getMessage()];
         }
 
         if ($e instanceof FrameworkException) {

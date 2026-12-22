@@ -117,3 +117,79 @@ pub fn installEnabled(allocator: std.mem.Allocator, io: Io, env: *EnvMap, projec
 
     return failed.items.len;
 }
+
+// ── tests ───────────────────────────────────────────────────────────────────
+
+const testing = std.testing;
+const testfs = @import("testfs.zig");
+
+test "a project with no bootstrap installs nothing and does not fail" {
+    // `hkm install` runs this against whatever directory it was pointed at. A
+    // missing app/bootstrap/app.php is not an error here — the caller has
+    // already decided the path is a project, and a hard failure would abort an
+    // install over a file this step only reads for a hint.
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "provision-empty");
+    defer tree.deinit();
+    var env = std.process.Environ.Map.init(a);
+    defer env.deinit();
+
+    try testing.expectEqual(
+        @as(usize, 0),
+        try installEnabled(tree.allocator, tree.io, &env, tree.root, .{}),
+    );
+}
+
+test "a bootstrap that enables nothing installs nothing" {
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "provision-none");
+    defer tree.deinit();
+    var env = std.process.Environ.Map.init(a);
+    defer env.deinit();
+
+    _ = try tree.mkdir("app/bootstrap");
+    _ = try tree.write("app/bootstrap/app.php",
+        \\<?php
+        \\return Kernel::configure()
+        \\    ->withModules([
+        \\        // nothing enabled yet
+        \\    ])
+        \\    ->build();
+    );
+
+    // Zero failures AND no network: if this ever starts cloning, it will hang
+    // or fail here rather than in a user's project.
+    try testing.expectEqual(
+        @as(usize, 0),
+        try installEnabled(tree.allocator, tree.io, &env, tree.root, .{}),
+    );
+}
+
+test "a bootstrap whose every provider is commented out installs nothing" {
+    // The exact shape the project template ships: an identity stack documented
+    // as optional. Each of these once counted as enabled, so a new project
+    // fetched four plugins nobody asked for.
+    const a = testing.allocator;
+    var tree = try testfs.Tree.create(a, "provision-commented");
+    defer tree.deinit();
+    var env = std.process.Environ.Map.init(a);
+    defer env.deinit();
+
+    _ = try tree.mkdir("app/bootstrap");
+    _ = try tree.write("app/bootstrap/app.php",
+        \\<?php
+        \\use Plugins\User\Provider as UserProvider;
+        \\return Kernel::configure()
+        \\    ->withModules([
+        \\        // Identity stack (enable together in an app that needs accounts):
+        \\        //   UserProvider::class,
+        \\        //   \Plugins\Auth\Provider::class,
+        \\    ])
+        \\    ->build();
+    );
+
+    try testing.expectEqual(
+        @as(usize, 0),
+        try installEnabled(tree.allocator, tree.io, &env, tree.root, .{}),
+    );
+}

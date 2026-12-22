@@ -42,11 +42,47 @@ const Activation = boot.Activation;
 
 const Action = enum { analyze, verify, recover, enable, disable, update, upgrade, create, delete, make_migration, make_seeder, make_factory, install, uninstall, versions, outdated, sync_lock, prune, domain_map, store_cmd };
 
+/// Every flag this command accepts, in one list, so an unrecognised one can be
+/// refused before anything is written.
+///
+/// `hkm plugins` installs, deletes, publishes assets over a project's files and
+/// runs migrations, and the flags most likely to be mistyped are the ones that
+/// hold it back: `--dry-run`, `--no-deps`, `--skip-tests`. Ignoring an unknown
+/// flag — the old behaviour here — turns `--dryrun` into a real run of the most
+/// destructive verb in the tool, silently. `hkm uninstall` already learned this
+/// the hard way; the comment there says `--dryrun --yes` once deleted an
+/// install without asking.
+pub const known_flags = [_][]const u8{
+    "--all",      "-a",
+    "--essential", "-e",
+    "--dry-run",  "-n",
+    "--json",
+    "--kernel",   "-k",
+    "--force",    "-f",
+    "--full",
+    "--fix",
+    "--help",     "-h",
+    "--latest",   "--upgrade",
+    "--migrate",
+    "--no-deps",
+    "--no-verify", "--verify",
+    "--overwrite",
+    "--run-tests", "--skip-tests",
+    "--version",  "--set",
+};
+
 pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []const u8) !u8 {
+    if (util.unknownFlag(args[2..], &known_flags)) |bad| {
+        prompt.err(std.fmt.allocPrint(allocator, "unknown option: {s}", .{bad}) catch "unknown option");
+        prompt.hintLine("nothing was changed. `hkm plugins --help` lists the accepted flags.");
+        return 1;
+    }
+
     var action: Action = .analyze;
     var show_all = false;
     var essential = false;
     var dry_run = false;
+    var as_json = false;
     var want_kernel = false;
     var fix = false;
     // --version=vX.Y.Z for install/update; empty means "newest allowed".
@@ -90,6 +126,8 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
             essential = true;
         } else if (std.mem.eql(u8, a, "--dry-run") or std.mem.eql(u8, a, "-n")) {
             dry_run = true;
+        } else if (std.mem.eql(u8, a, "--json")) {
+            as_json = true;
         } else if (std.mem.eql(u8, a, "--kernel") or std.mem.eql(u8, a, "-k")) {
             want_kernel = true;
         } else if (std.mem.eql(u8, a, "--fix") or std.mem.eql(u8, a, "-f")) {
@@ -120,7 +158,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
             printHelp();
             return 0;
         } else if (a.len > 0 and a[0] == '-') {
-            // unknown flag — ignore
+            // Unreachable: every flag was checked against known_flags above.
         } else if (!saw_action and operands.items.len == 0 and isActionWord(a)) {
             action = actionFromWord(a);
             saw_action = true;
@@ -180,7 +218,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
             }
             return versionsCmd(allocator, io, env, op(ops, 0));
         },
-        .outdated => return outdatedCmd(allocator, io, env, op(ops, 0)),
+        .outdated => return outdatedCmd(allocator, io, env, op(ops, 0), as_json),
         .prune => return pruneCmd(allocator, io, env, op(ops, 0), dry_run),
         .domain_map => return domainsCmd(allocator, io, env, op(ops, 0)),
         .store_cmd => return storeCmd(allocator, io, env, set_store, migrate_store, dry_run),
@@ -2924,7 +2962,7 @@ fn versionsCmd(allocator: std.mem.Allocator, io: Io, env: *EnvMap, plugin: []con
 
 /// `hkm plugins outdated [proj]` — compare every locked plugin against its
 /// remote and report what has a newer release.
-fn outdatedCmd(allocator: std.mem.Allocator, io: Io, env: *EnvMap, target: []const u8) !u8 {
+fn outdatedCmd(allocator: std.mem.Allocator, io: Io, env: *EnvMap, target: []const u8, as_json: bool) !u8 {
     const root = (try requireRoot(allocator, io, env, target)) orelse return 1;
 
     if (!pgit.available(allocator, io, env)) {
@@ -2933,6 +2971,45 @@ fn outdatedCmd(allocator: std.mem.Allocator, io: Io, env: *EnvMap, target: []con
     }
 
     const lock = try plock.read(allocator, io, root);
+
+    // JSON first: this is the one plugin verb a scheduled job wants to read —
+    // "is anything behind" is a question with a yes/no answer and a list, and
+    // scraping it out of a report meant for a terminal is how a cron job ends
+    // up depending on the width of a column.
+    if (as_json) {
+        var buf: std.ArrayList(u8) = .empty;
+        try buf.appendSlice(allocator, "{\n  \"project\": ");
+        try util.appendJsonString(allocator, &buf, root);
+        try buf.appendSlice(allocator, ",\n  \"plugins\": [");
+        var behind_n: usize = 0;
+        for (lock.entries.items, 0..) |e, i| {
+            const remote = if (e.remote.len > 0) e.remote else try pregistry.remoteFor(allocator, env, e.name);
+            const latest = pgit.resolveVersion(allocator, io, env, remote, "") catch null;
+            const is_behind = if (latest) |l| !std.mem.eql(u8, l.name, e.version) else false;
+            if (is_behind) behind_n += 1;
+            if (i > 0) try buf.appendSlice(allocator, ",");
+            try buf.appendSlice(allocator, "\n    { \"name\": ");
+            try util.appendJsonString(allocator, &buf, e.name);
+            try buf.appendSlice(allocator, ", \"installed\": ");
+            try util.appendJsonString(allocator, &buf, e.version);
+            try buf.appendSlice(allocator, ", \"latest\": ");
+            if (latest) |l| {
+                try util.appendJsonString(allocator, &buf, l.name);
+            } else {
+                try buf.appendSlice(allocator, "null");
+            }
+            try buf.appendSlice(allocator, ", \"remote\": ");
+            try util.appendJsonString(allocator, &buf, remote);
+            try buf.appendSlice(allocator, ", \"behind\": ");
+            try buf.appendSlice(allocator, if (is_behind) "true" else "false");
+            try buf.appendSlice(allocator, " }");
+        }
+        try buf.appendSlice(allocator, "\n  ],\n  \"behind\": ");
+        try buf.appendSlice(allocator, try std.fmt.allocPrint(allocator, "{d}", .{behind_n}));
+        try buf.appendSlice(allocator, "\n}\n");
+        std.Io.File.stdout().writeStreamingAll(io, buf.items) catch {};
+        return 0;
+    }
 
     prompt.intro("hkm plugins outdated");
     prompt.ok(try std.fmt.allocPrint(allocator, "project  {s}", .{root}));
@@ -3361,4 +3438,63 @@ fn domainsCmd(allocator: std.mem.Allocator, io: Io, env: *EnvMap, target: []cons
         .{ installed, seeded },
     ));
     return 0;
+}
+
+const testing = std.testing;
+
+test "a mistyped safety flag is refused, not ignored" {
+    // This is the most destructive command in the tool: it clones remotes,
+    // deletes plugin folders, publishes assets over project files and runs
+    // migrations. The flags most likely to be mistyped are the ones that hold
+    // it back, and the old parser ignored anything it did not recognise — so
+    // `--dryrun` ran for real, and `--no-dep` fetched the whole dependency
+    // closure.
+    try testing.expectEqualStrings(
+        "--dryrun",
+        util.unknownFlag(&.{ "install", "--dryrun" }, &known_flags).?,
+    );
+    try testing.expectEqualStrings(
+        "--no-dep",
+        util.unknownFlag(&.{ "install", "hkm-plugin-auth", "--no-dep" }, &known_flags).?,
+    );
+    try testing.expectEqualStrings(
+        "--skiptests",
+        util.unknownFlag(&.{ "install", "--skiptests" }, &known_flags).?,
+    );
+}
+
+test "every flag the help documents is accepted by the parser" {
+    // The two lists drift in opposite directions: a flag added to the parser
+    // and not the help is invisible, and one documented but not in known_flags
+    // is now REFUSED outright — which is worse, because it used to work.
+    const documented = [_][]const u8{
+        "--all",        "--essential", "--dry-run",   "--json",
+        "--kernel",     "--force",     "--full",      "--fix",
+        "--latest",     "--upgrade",   "--migrate",   "--no-deps",
+        "--no-verify",  "--verify",    "--overwrite", "--run-tests",
+        "--skip-tests", "--help",
+    };
+    for (documented) |flag| {
+        try testing.expect(util.unknownFlag(&.{flag}, &known_flags) == null);
+    }
+    // The two that carry a value are matched on the name before the `=`.
+    try testing.expect(util.unknownFlag(&.{"--version=v1.2.3"}, &known_flags) == null);
+    try testing.expect(util.unknownFlag(&.{"--set=/opt/hkm/store"}, &known_flags) == null);
+}
+
+test "a plugin named like a flag is still a positional" {
+    // `--` ends the options, which is how a plugin or path beginning with a
+    // dash reaches the command at all.
+    try testing.expect(util.unknownFlag(&.{ "install", "--", "--weird-name" }, &known_flags) == null);
+}
+
+test "the verbs that delete are spelled the way people type them" {
+    try testing.expectEqual(Action.delete, actionFromWordOpt("delete").?);
+    try testing.expectEqual(Action.delete, actionFromWordOpt("rm").?);
+    try testing.expectEqual(Action.uninstall, actionFromWordOpt("uninstall").?);
+    // `remove` is DISABLE, not delete: one edits the bootstrap, the other
+    // deletes a folder from disk. They are one keystroke apart in meaning and
+    // a world apart in consequence.
+    try testing.expectEqual(Action.disable, actionFromWordOpt("remove").?);
+    try testing.expect(actionFromWordOpt("obliterate") == null);
 }

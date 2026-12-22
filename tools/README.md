@@ -46,11 +46,26 @@ every requirement, not just PHP:
 
 | Section | Checks |
 |---|---|
-| Launcher | this binary, whether its dir is on `PATH`, whether another `hkm` shadows it |
+| Platform | OS and architecture |
+| Launcher | the launcher's directory and whether it is on `PATH` |
+| Installs | the system and user kernel installs side by side — version and whether deps are in place |
 | Kernel | kernel root, PHP CLI, `composer.json`, `src/`, the four first-party `modules/`, `vendor/autoload.php`, writability |
 | Configuration | `config.env`, a stale `HKM_KERNEL_HOME` pin, userdata dir + writability, the registry |
-| Tooling | `php`, `composer`, `git`, `node`, `npm` — each labelled with what needs it |
+| Tooling | `php`, `composer`, `git`, `node`, `npm`, `vips` — each labelled with what needs it |
 | PHP runtime | version >= 8.4.1, the nine required extensions, a PDO driver, `memory_limit`, plus optional redis/swoole/gd/intl/zip/sodium/opcache |
+| PHP-FPM | whether a master is running, and whether the binary it is running still exists |
+
+`hkm doctor --project [path|name]` adds a project section: `vendor/`, `.env`,
+installed plugins, every **required** env key those plugins declare, `BOOT_CACHE`,
+`var/` writability, and whether `proj.json` and the registry agree about the
+project's domains. `hkm doctor --json` emits the same findings as one JSON
+document, with `ok` mirroring the exit code — the form a deploy gate wants.
+
+The PHP-FPM row is there for one failure nothing else reports: `brew upgrade php`
+replaces the Cellar binary, the running master keeps serving from the path it
+started with, and every site it serves answers 500 until it is restarted. Doctor
+compares the running master's executable path against the filesystem and fails
+hard when it has gone.
 
 Output ends in two lists, each line carrying the command that fixes it:
 
@@ -225,13 +240,38 @@ tools/
     │   ├── run.zig        #   hkm run     — serve / swoole / cli / worker (+ --pick)
     │   ├── service.zig    #   hkm service — worker as a systemd / launchd unit
     │   ├── list.zig       #   hkm list    — list registered projects
+    │   ├── sync.zig       #   hkm sync    — device sync (engine in sync/)
+    │   ├── doctor.zig     #   hkm doctor  — the machine (+ --project, --json)
+    │   ├── ui.zig         #   hkm ui      — federate plugin UIs, build surfaces
+    │   ├── completions.zig#   hkm completions — bash / zsh / fish scripts
     │   └── update.zig     #   hkm update  — refresh a registry entry
+    ├── sync/              # the device-sync engine — docs/hkm-sync.md
+    │   ├── store.zig      #   a realm: log + devices + peers + consumer groups
+    │   ├── server.zig     #   one port, three protocols; long poll, presence
+    │   ├── client.zig     #   two-way sync; reconcile on HTTP, live on a socket
+    │   ├── tls.zig        #   the client half of TLS — https:// and wss://
+    │   ├── creds.zig      #   per-device credentials: scoped, expiring, revocable
+    │   ├── log.zig        #   append-only op log: CRC + hash chain
+    │   ├── vault.zig      #   encryption at rest: XChaCha20-Poly1305, Argon2id
+    │   ├── crdt.zig       #   merge rules — order-independent by design
+    │   ├── directory.zig  #   groups, projects, rooms and members, as documents
+    │   ├── scope.zig      #   the group.project.room grammar
+    │   ├── hlc.zig        #   hybrid logical clock with a drift ceiling
+    │   └── …              #   op, value, ids, proto, ws, http
     ├── lib/               # shared modules used by the commands
     │   ├── prompt.zig     #   terminal UI: intro/note/select/text/confirm…
     │   ├── registry.zig   #   projects.json read / list / upsert
+    │   ├── testfs.zig     #   a temp directory tree + Io, for filesystem tests
     │   └── util.zig       #   path / string / filesystem helpers
-    └── templates/         # scaffolding templates (read at runtime, NOT embedded)
+    └── …
 ```
+
+**Scaffolding templates are NOT under `tools/`.** They live in the kernel repo's
+own `templates/` and are read from disk at runtime, so they can be edited
+without recompiling — see the resolution order at the top of
+`src/commands/new.zig`. `tools/` holds exactly one template of its own,
+`templates/install-kernel.sh`, which `bundle.sh` copies into a bundle as its
+`install.sh`.
 
 ### Design
 
@@ -247,6 +287,25 @@ tools/
 - **Templates are read from disk** (see `commands/new.zig` resolution order), so
   they can be edited without recompiling.
 
+## Documentation
+
+| Read when you need | File |
+|---|---|
+| Every command, option and workflow (the PDF is built from it) | `docs/hkm-cli-usage.md` |
+| The device-sync engine: model, protocol, on-disk format, limits | `docs/hkm-sync.md` |
+| The rules and precautions for device sync in production | `docs/hkm-sync-production-rules.md` |
+| Device-sync architecture, HTTP/WebSocket integration, reliability (PDF) | `docs/hkm-sync-architecture.pdf` |
+| The sync review findings and the backlog | `docs/hkm-sync-engineering-notes.md` |
+
+`zig build docs` typesets `docs/hkm-cli-usage.md` into `docs/hkm-cli-usage.pdf`. The
+architecture PDF is rendered from its own source, `docs/hkm-sync-architecture.html`:
+
+```sh
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
+  --no-pdf-header-footer --print-to-pdf=docs/hkm-sync-architecture.pdf \
+  "file://$PWD/docs/hkm-sync-architecture.html"
+```
+
 ## Build
 
 ```sh
@@ -256,6 +315,32 @@ zig build --release=small  # ~230KB, smallest (no safety checks)
 ```
 
 Binaries land in `zig-out/bin/{hkm,hkm-config}`.
+
+### Tests
+
+```sh
+zig build test             # the whole suite
+./ci/check-test-manifest.sh  # every source file is reachable from src/tests.zig
+```
+
+`src/tests.zig` is a hand-written aggregator, and Zig only compiles what a test
+*reaches*: a file left out of it silently stops being tested — the tests still
+pass, because they no longer exist. `ci/check-test-manifest.sh` walks `src/**.zig`
+and fails naming anything missing. CI runs it before `zig build test`, so adding
+a source file without adding its import is a red build rather than a quiet hole.
+
+### Platform support
+
+| Platform | State |
+|---|---|
+| macOS (arm64, x86_64) | supported — CI runs the full suite |
+| Linux (x86_64, aarch64) | supported — CI runs the full suite |
+| Windows | **cross-compiles, untested** |
+
+The Windows target builds and the path handling accepts `\` separators, but no
+CI job runs the suite there and no release is validated on it. The service,
+permission and php-fpm work is POSIX-shaped. WSL is the supported way to use
+`hkm` on Windows.
 
 ## Dev environment — stable install + dev checkout side by side (`--dev`)
 

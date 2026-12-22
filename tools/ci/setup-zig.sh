@@ -2,10 +2,17 @@
 # ---------------------------------------------------------------------------
 # setup-zig.sh — install the PINNED Zig toolchain in CI, resiliently.
 #
-# The version in tools/.zig-version is a Zig *dev* build, which upstream purges
-# from ziglang.org/builds after a few months. To keep CI reproducible we fetch
-# it from a SELF-HOSTED GitHub release first (ZIG_DIST_URL), then fall back to
-# the community mirrors, which keep dev builds indefinitely.
+# tools/.zig-version may name a TAGGED release or a *dev* build, and the two live
+# in different places: a tag under ziglang.org/download/<ver>/, a dev build under
+# ziglang.org/builds until upstream purges it after a few months. Both spellings
+# are tried, so a repin either way needs no change here.
+#
+# A SELF-HOSTED GitHub release (ZIG_DIST_URL) is tried first, then the community
+# mirrors. The self-hosted asset carries NO version in its name, so it always
+# resolves — including when it holds some OTHER version than the pin. Every
+# candidate is therefore version-checked BEFORE it is accepted, and a mismatch
+# moves on to the next source rather than failing the job: a stale self-hosted
+# copy must not be able to shadow a mirror that has the right build.
 #
 # Publish the self-hosted copy once with tools/ci/publish-zig-toolchain.sh and
 # set the repo variable ZIG_DIST_URL to that release's download base, e.g.
@@ -50,6 +57,7 @@ SELFHOSTED="zig-${ZOS}-${ZARCH}.tar.xz"          # release-asset naming (no '+')
 # Full official list, worth re-checking when the pin changes:
 #   https://ziglang.org/download/community-mirrors.txt
 bases=(
+  "https://ziglang.org/download/${VER}"
   "https://ziglang.org/builds"
   "https://pkg.hexops.org/zig"
   "https://pkg.machengine.org/zig"
@@ -68,18 +76,47 @@ for b in "${bases[@]}"; do
 done
 
 fetched=""
+ZIG_DIR=""
 for u in "${urls[@]}"; do
   echo "▶ trying $u"
   # --connect-timeout keeps a dead mirror from stalling the job; --retry only
   # fires on transient errors, so a 404 falls straight through to the next URL.
-  if curl -fSL --connect-timeout 15 --max-time 900 \
-          --retry 3 --retry-delay 4 -o "$TARBALL" "$u"; then
-    fetched="$u"; break
+  if ! curl -fSL --connect-timeout 15 --max-time 900 \
+            --retry 3 --retry-delay 4 -o "$TARBALL" "$u"; then
+    continue
   fi
+
+  # Unpack into a fresh dir so a rejected candidate leaves nothing behind for
+  # the next one to be found by.
+  rm -rf "$DEST/unpack"; mkdir -p "$DEST/unpack"
+  if ! tar -xf "$TARBALL" -C "$DEST/unpack"; then
+    echo "  ✗ not a readable tarball — trying the next source"
+    continue
+  fi
+
+  # Locate the zig binary regardless of the extracted top-level dir name.
+  bin="$(find "$DEST/unpack" -maxdepth 2 -type f -name zig | head -1)"
+  if [ -z "$bin" ]; then
+    echo "  ✗ no zig binary inside — trying the next source"
+    continue
+  fi
+
+  # Assert we got the PINNED build. A mirror serving a different version must
+  # not silently compile the launcher with the wrong toolchain, and must not
+  # sink the run either while a later source still has the right one.
+  got="$("$bin" version 2>/dev/null || true)"
+  if [ "$got" != "$VER" ]; then
+    echo "  ✗ serves Zig ${got:-<unreadable>}, not the pinned $VER — trying the next source"
+    continue
+  fi
+
+  fetched="$u"; ZIG_DIR="$(dirname "$bin")"; break
 done
 if [ -z "$fetched" ]; then
-  echo "ERROR: could not fetch Zig $VER from any source."
+  echo "ERROR: no source served Zig $VER."
   echo "  Tried ${#urls[@]} URLs (self-hosted + community mirrors, both namings)."
+  echo "  A source that answered but carried another version was skipped and is"
+  echo "  logged above — a stale self-hosted asset is the usual cause."
   if [ -z "${ZIG_DIST_URL:-}" ]; then
     echo "  ZIG_DIST_URL is empty — expected for a fork PR (repo variables are not"
     echo "  exposed to them), so this run depended entirely on the public mirrors."
@@ -91,21 +128,7 @@ if [ -z "$fetched" ]; then
   echo "  (mirrored permanently) if fork contributions must build the launcher."
   exit 1
 fi
-echo "✓ fetched from $fetched"
-
-tar -xf "$TARBALL" -C "$DEST"
-# Locate the zig binary regardless of the extracted top-level dir name.
-ZIG_BIN="$(find "$DEST" -maxdepth 2 -type f -name zig | head -1)"
-[ -n "$ZIG_BIN" ] || { echo "ERROR: zig binary not found after extract"; exit 1; }
-ZIG_DIR="$(dirname "$ZIG_BIN")"
-
-# Assert we got the pinned build — a mirror serving a different version must fail
-# here, not silently compile the launcher with the wrong toolchain.
-got="$("$ZIG_BIN" version)"
-if [ "$got" != "$VER" ]; then
-  echo "ERROR: fetched Zig $got but tools/.zig-version pins $VER (source: $fetched)"
-  exit 1
-fi
+echo "✓ fetched Zig $VER from $fetched"
 
 if [ -n "${GITHUB_PATH:-}" ]; then
   echo "$ZIG_DIR" >> "$GITHUB_PATH"

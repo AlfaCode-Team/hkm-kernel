@@ -36,6 +36,21 @@ final class ErrorClassifier
 
         return match (true) {
             $e instanceof DomainException,
+            // PHP's OWN DomainException, treated exactly as the kernel's.
+            //
+            // A Domain layer may import NOTHING outside Domain/ — that is the
+            // rule the layer exists to keep — so the kernel's DomainException
+            // is unavailable to it and PHP's built-in is the only exception a
+            // conforming domain layer can throw. CLAUDE.md says as much:
+            // "Domain layer → \DomainException (PHP built-in)".
+            //
+            // It was nonetheless unrecognised here, so it fell to `default`
+            // and was CRITICAL: an ordinary refusal — "that bed is taken",
+            // "settle the fee at the cashier" — paged somebody, and a day of
+            // them buried the real faults. The two classes are disjoint
+            // (FrameworkException extends \RuntimeException, this extends
+            // \LogicException), so naming both overlaps nothing.
+            $e instanceof \DomainException,
             $e instanceof ValidationException     => self::INFO,
 
             // Concurrency outcomes, not faults: checked BEFORE RepositoryException

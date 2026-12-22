@@ -345,11 +345,23 @@ All env vars must be declared in `module.json` `config[]`. The kernel validates 
 }
 ```
 
-Missing required vars fail the boot with a clear error:
+A var a module **declared** in its `config[]` and that is missing or empty fails
+the boot, reporting every missing and mistyped key at once and naming the module
+that declared each. `ValidateConfigStage` throws `BootException`, which
+`BootPipeline` catches and rethrows as `BootFailureException` with the stage
+name prepended — so the wrapper is what you actually see, with the detail in its
+message:
 
 ```
-BootFailureException: Please set `DATABASE_HOST` in your .env
+BootFailureException: Boot failed at [AlfacodeTeam\PhpServicePlatform\Kernel\Boot\Stages\ValidateConfigStage]: Configuration invalid.
+  Missing: DB_HOST (required by database)
+  Invalid: INVOICE_TAX_RATE must be float (declared by invoice)
 ```
+
+`required` defaults to **true**, so a bare `"DB_HOST"` string in `config[]` is
+required; only `{ "key": ..., "required": false }` is optional. Note what this
+does *not* do: a var your code reads but never declared in any module's
+`config[]` is not checked at all, and the boot succeeds with it unset.
 
 Load `.env` and per-domain `.env.<domain>` files via `LoadEnvironment` (kernel's bootstrap):
 

@@ -246,7 +246,7 @@ For bare lookups (a test, a startup script), it reads the full `route-manifest.p
 ::: danger
 **Do not hardcode paths in links:**
 
-```php
+```html
 ✗ <a href="/posts/{{ post.id }}">View</a>
 ✓ <a href="{{ route('posts.show', ['id' => post.id]) }}">View</a>
 ```

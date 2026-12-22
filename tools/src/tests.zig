@@ -14,18 +14,22 @@
 //! new `test "..."` block runs the moment it is written.
 //!
 //! Generated from `find src -name '*.zig'`. Adding a source file means adding a
-//! line here BY HAND; nothing enforces it, because the enforcement would need a
-//! directory walk and every Zig filesystem API that could do it differs between
-//! the pinned toolchain and the one likely to be installed. Until that is
-//! settled, the check is:
+//! line here BY HAND — the enforcement would need a directory walk, and every
+//! Zig filesystem API that could do it differs between the pinned toolchain and
+//! the one likely to be installed. So the walk lives in a shell script that CI
+//! runs on every push, and that you can run yourself:
 //!
-//!     find src -name '*.zig' | sed 's|^src/||' | grep -vE '^(main|tests)\.zig$' \
-//!       | while read f; do grep -q "\"$f\"" src/tests.zig || echo "MISSING: $f"; done
+//!     tools/ci/check-test-manifest.sh
+//!
+//! It understands sub-aggregators: a directory whose own `root.zig` is listed
+//! here (`sync/`) is covered by that root, which references every file beside
+//! it. Everything else must be named below.
 
 const std = @import("std");
 
 test {
     _ = @import("commands/cli.zig");
+    _ = @import("commands/completions.zig");
     _ = @import("commands/discover.zig");
     _ = @import("commands/install.zig");
     _ = @import("commands/doctor.zig");
@@ -37,6 +41,7 @@ test {
     _ = @import("commands/plugins.zig");
     _ = @import("commands/run.zig");
     _ = @import("commands/service.zig");
+    _ = @import("commands/sync.zig");
     _ = @import("commands/ui.zig");
     _ = @import("commands/uninstall.zig");
     _ = @import("commands/update.zig");
@@ -65,6 +70,7 @@ test {
     _ = @import("lib/plugin_git.zig");
     _ = @import("lib/plugin_install.zig");
     _ = @import("lib/plugin_lock.zig");
+    _ = @import("lib/plugin_provision.zig");
     _ = @import("lib/plugin_registry.zig");
     _ = @import("lib/plugin_sources.zig");
     _ = @import("lib/plugin_store.zig");
@@ -73,8 +79,14 @@ test {
     _ = @import("lib/prompt.zig");
     _ = @import("lib/registry.zig");
     _ = @import("lib/semver.zig");
+    _ = @import("lib/testfs.zig");
     _ = @import("lib/services.zig");
     _ = @import("lib/userconfig.zig");
     _ = @import("lib/util.zig");
+    _ = @import("lib/winconsole.zig");
     _ = @import("stamp.zig");
+    // The sync engine keeps its own aggregator, for the same reason this file
+    // exists: a module that is imported but never referenced contributes no
+    // tests. src/sync/root.zig references every one of its files.
+    _ = @import("sync/root.zig");
 }
