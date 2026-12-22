@@ -1666,7 +1666,7 @@ const Harness = struct {
         io.random(&seed);
         const root = try std.fmt.allocPrint(
             allocator,
-            "/private/tmp/claude-501/s/231886815837/scratchpad/cloud/t-{s}-{x}",
+            "/tmp/hkm-cloud-test-{s}-{x}",
             .{ tag, std.mem.readInt(u64, &seed, .little) },
         );
         try Dir.cwd().createDirPath(io, root);
