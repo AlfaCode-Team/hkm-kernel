@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.7] - 2026-12-22
+
+### Added
+
+- **`app/swoole/index.php` runs on native Windows.** Swoole's Windows build
+  (which the installers add since 1.22.6) has no multi-process
+  `Swoole\Http\Server`: there is no `fork()`. When that class is missing but
+  `Swoole\Coroutine\Http\Server` is there, the entry point now boots the
+  kernel once and serves with the coroutine server instead. It is one process,
+  so `HKM_WORKERS`, `SWOOLE_DISPATCH_MODE`, `SWOOLE_MAX_REQUEST` and
+  `SWOOLE_DAEMONIZE` do not apply. Requests go through the kernel one at a
+  time, as in a single classic worker with coroutines off, unless
+  `SWOOLE_COROUTINE=true`. Both servers share one request handler, so they
+  answer identically. `hkm doctor` on Windows now describes this, instead of
+  sending you to WSL or Docker.
+
+  `Swoole\Coroutine\run()` turns on every runtime hook by default, and on
+  Windows the file hook makes `file_put_contents(..., LOCK_EX)` fail with
+  "Permission denied", which broke the kernel's manifest cache at boot. The
+  coroutine server keeps hooks at `SWOOLE_HOOK_FLAGS` (default 0), as the
+  classic server does; leave `SWOOLE_HOOK_FILE` out of that mask on Windows.
+
+  A project made before 1.22.7 keeps its old `app/swoole/index.php`: copy the
+  new one from the kernel's `templates/app/swoole/index.php` (replacing
+  `{{PROJECT_NAME}}`) to use this.
+
 ## [1.22.6] - 2026-12-22
 
 ### Added
