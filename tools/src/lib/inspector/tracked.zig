@@ -6,7 +6,7 @@ const dashboard = @import("dashboard.zig");
 // THE SWITCH: on in Debug builds (development), off in optimized (production).
 // Because this is comptime-known, the compiler removes the whole inspector
 // from release binaries — the disabled branches are never even compiled.
-pub const enabled = (builtin.mode == .Debug);
+pub const enabled = (builtin.mode == .debug);
 const Allocator = std.mem.Allocator;
 
 /// A drop-in allocator wrapper. In development it tracks everything; in a
