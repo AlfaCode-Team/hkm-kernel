@@ -218,28 +218,59 @@ const Refuser = struct {
     listener: net.Server,
     closed: bool = false,
     stopping: bool = false,
-    group: Io.Group = .init,
+    /// The accept loop ALONE. Separate from `work_group` because `stop()` has
+    /// to await it while the host lock is held, and that is only safe for a
+    /// task that never asks for the lock.
+    accept_group: Io.Group = .init,
+    /// The per-connection handlers. Awaited at `Host.close`, with the lock
+    /// released, because a handler sits in `promote` waiting for it.
+    work_group: Io.Group = .init,
 
     const Verdict = struct { code: []const u8, message: []const u8 };
 
+    /// Give the port back. When this returns, nothing is inside `accept()` and
+    /// the socket is closed, so the caller may rebind the port immediately.
+    ///
+    /// That guarantee is the whole point. Closing the listener out from under a
+    /// blocked `accept()` is not enough: the fd number is freed while a task is
+    /// still parked on it, the next socket on this port takes that number, and
+    /// the loop wakes to accept connections meant for the server it was
+    /// replaced by — answering a live realm's clients with `realm_loading`.
+    /// Closing and then WAITING is what `stopServer` already does; this path
+    /// was the one place that closed and walked away.
+    ///
+    /// Handlers are deliberately NOT awaited here. `handle` calls `promote`,
+    /// which takes the host lock, and `stop()` runs with that lock held — most
+    /// often from `startServer`, called by `promote` on this refuser's own
+    /// handler task. Awaiting the handlers would deadlock against the caller,
+    /// or against the task calling it.
     fn stop(self: *Refuser) void {
+        if (self.stopping) return;
         self.stopping = true;
+        // Close, then cancel, then wait — the order `stopServer` and
+        // `Api.shutdown` already use. Closing alone is what wakes the parked
+        // `accept()` on most backends; `cancel` is the second lever for the
+        // ones where it does not, and only `await` makes the exit a fact.
         if (!self.closed) {
             self.closed = true;
             self.listener.deinit(self.io);
         }
+        self.accept_group.cancel(self.io);
+        self.accept_group.await(self.io) catch {};
     }
 
     fn acceptLoop(self: *Refuser) void {
         while (!self.stopping) {
             const stream = self.listener.accept(self.io) catch return;
-            self.group.concurrent(self.io, handle, .{ self, stream }) catch {
-                self.handle(stream);
+            // `may_load = false` on the fallback: it runs on THIS task, and a
+            // task the accept loop owns must never reach for the host lock.
+            self.work_group.concurrent(self.io, handle, .{ self, stream, true }) catch {
+                self.handle(stream, false);
             };
         }
     }
 
-    fn handle(self: *Refuser, stream: net.Stream) void {
+    fn handle(self: *Refuser, stream: net.Stream, may_load: bool) void {
         defer stream.close(self.io);
         var buf: [4096]u8 = undefined;
         var data: [1][]u8 = .{&buf};
@@ -251,7 +282,7 @@ const Refuser = struct {
         // Decided BEFORE the reply is written. For a not-loaded realm that
         // means the realm is already loading, so the retry that follows lands
         // on the server rather than back on this refuser.
-        const v = self.verdict();
+        const v = self.verdict(may_load);
 
         var line: std.ArrayList(u8) = .empty;
         defer line.deinit(self.allocator);
@@ -276,7 +307,10 @@ const Refuser = struct {
         w.interface.flush() catch {};
     }
 
-    fn verdict(self: *Refuser) Verdict {
+    /// `may_load` is false only on the accept loop's inline fallback, which
+    /// may not take the host lock. The realm then stays unloaded and the
+    /// client is told to retry — which the reply already says to do.
+    fn verdict(self: *Refuser, may_load: bool) Verdict {
         switch (self.reason) {
             .suspended => return .{
                 .code = "realm_suspended",
@@ -287,6 +321,10 @@ const Refuser = struct {
                 .message = "this realm is archived and no longer serves sync",
             },
             .not_loaded => {
+                if (!may_load) return .{
+                    .code = "realm_loading",
+                    .message = "realm was not loaded and is loading now; retry in a moment",
+                };
                 self.host.promote(self.id) catch |e| return switch (e) {
                     error.HostFull => .{
                         .code = "host_full",
@@ -436,9 +474,10 @@ pub const Host = struct {
 
         // Awaited after the lock is released: a refuser handler may be
         // waiting for the lock in `promote`, and must be able to finish.
+        // `stop()` has already awaited each accept loop, under the lock.
         for (self.refusers.items) |r| {
-            r.group.cancel(self.io);
-            r.group.await(self.io) catch {};
+            r.work_group.cancel(self.io);
+            r.work_group.await(self.io) catch {};
             self.allocator.destroy(r);
         }
         self.discard();
@@ -966,14 +1005,16 @@ pub const Host = struct {
             a.destroy(r);
             return e;
         };
-        r.group.concurrent(self.io, Refuser.acceptLoop, .{r}) catch |e| {
+        r.accept_group.concurrent(self.io, Refuser.acceptLoop, .{r}) catch |e| {
             r.stop();
             return e;
         };
     }
 
-    /// Close the refuser for a realm. It stays in the list until `close`, so
-    /// a handler still running on it is awaited rather than freed underneath.
+    /// Close the refuser for a realm, and wait until its port is free. It
+    /// stays in the list until `close`, so a handler still running on it is
+    /// freed only once it has finished — see `Refuser.stop`, which draws the
+    /// line between the accept loop (awaited here) and the handlers (not).
     fn stopRefuserFor(self: *Host, id: u64) void {
         for (self.refusers.items) |r| {
             if (r.id == id and !r.stopping) r.stop();
@@ -1715,6 +1756,27 @@ fn call(a: std.mem.Allocator, io: Io, port: u16, token: []const u8, method: []co
     return .{ .status = head.status, .body = resp.items[head.head_len..head.totalLen()] };
 }
 
+/// `hello`, but a refusal reports the peer's own error line before it fails.
+/// A bare `error.PeerRefused` in a CI log does not say WHICH refusal it was,
+/// and on a cloud host the refusals are the subject: `realm_suspended`,
+/// `realm_loading` and `host_full` all arrive as the same client error.
+fn helloReported(
+    c: *client_mod.Client,
+    arena: std.mem.Allocator,
+    device: DeviceId,
+    name: []const u8,
+    token: []const u8,
+    realm: []const u8,
+) !client_mod.Welcome {
+    return c.hello(arena, device, name, token, realm) catch |e| {
+        std.debug.print(
+            "\nhello refused with {t}; the peer said: \"{s}\"\n",
+            .{ e, c.last_error },
+        );
+        return e;
+    };
+}
+
 /// A hello sent to a sync port, and the first reply line that comes back.
 fn rawHello(a: std.mem.Allocator, io: Io, port: u16, device_hex: []const u8, token: []const u8) ![]const u8 {
     const addr = try net.IpAddress.parse("127.0.0.1", port);
@@ -1980,7 +2042,7 @@ test "a suspended realm refuses a sync and names why, and resumed it works" {
     try testing.expectEqual(@as(u16, 200), r.status);
     var c2 = try client_mod.Client.connect(ar, h.io, .{ .tcp = .{ .host = "127.0.0.1", .port = sync_port } });
     defer c2.close();
-    _ = try c2.hello(ar, .{ .raw = 0xAA }, "phone", secret, "");
+    _ = try helloReported(&c2, ar, .{ .raw = 0xAA }, "phone", secret, "");
     const pushed = try c2.push(ar, &[_]op_mod.Op{incOp(0xAA, 1, "n")});
     try testing.expectEqual(@as(usize, 1), pushed.accepted);
 }
@@ -2050,7 +2112,7 @@ test "the LRU evicts the coldest realm under the ceiling, and eviction loses no 
     // and the log holds every op.
     var c3 = try client_mod.Client.connect(ar, h.io, .{ .tcp = .{ .host = "127.0.0.1", .port = port_a } });
     defer c3.close();
-    _ = try c3.hello(ar, .{ .raw = 0xBB }, "reader", sec, "");
+    _ = try helloReported(&c3, ar, .{ .raw = 0xBB }, "reader", sec, "");
     const doc = (try c3.document(ar, "", "counters", "c1")).?;
     try testing.expectEqualStrings("{\"n\":30}", doc);
     try testing.expectEqual(@as(usize, 30), (try rig.host.usage(alpha)).ops);
