@@ -99,6 +99,13 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/tests.zig"),
             .target = target,
             .optimize = optimize,
+            // The sync engine reaches libc directly: capi.zig hands memory to a
+            // C caller through std.heap.c_allocator, and discovery.zig declares
+            // socket() itself. Only the TEST build pulls those two in — the
+            // launcher never references them — so the requirement lands here and
+            // nowhere else. macOS links libc whatever we say, which is why this
+            // compiled there and failed only on Linux.
+            .link_libc = true,
         }),
     });
     unit_tests.root_module.addOptions("build_info", build_info);
