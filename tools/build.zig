@@ -113,11 +113,21 @@ pub fn build(b: *std.Build) void {
         .root_module = ppkgModule(b, target, optimize),
     });
 
+    // Several of those tests read ppkg's OWN tree through Dir.cwd(): the
+    // embedded plugin runtime under src/res/plugin, src/bridge.zig, and the
+    // Composer corpus under test/parity/. A run artifact inherits the build's
+    // working directory, which here is tools/, so each of those paths resolves
+    // against the wrong root and the test fails for a reason that has nothing
+    // to do with the code under it. Run it from the package's own root, which
+    // is where its own CI runs it and where those paths mean what they say.
+    const run_ppkg_tests = b.addRunArtifact(ppkg_tests);
+    run_ppkg_tests.setCwd(b.path("../modules/hkm-ppkg"));
+
     const run_unit_tests = b.addRunArtifact(unit_tests);
     const test_step = b.step("test", "Run the tools unit tests");
     test_step.dependOn(&run_unit_tests.step);
     test_step.dependOn(&b.addRunArtifact(stamp_tests).step);
-    test_step.dependOn(&b.addRunArtifact(ppkg_tests).step);
+    test_step.dependOn(&run_ppkg_tests.step);
 
     // ── Stamp the version into composer.json ────────────────────────────────
     //
