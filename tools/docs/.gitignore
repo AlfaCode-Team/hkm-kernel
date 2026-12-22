@@ -6,3 +6,9 @@ hkm-cli-usage.pdf
 *.log
 *.out
 *.toc
+
+# Generated report snapshots: test/sync-*/report.py writes these into that
+# scenario's work/report/. The architecture HTML below is a SOURCE (the PDF is
+# rendered from it) and is tracked; these are runs.
+hkm-sync-manual.html
+hkm-sync-feature-test.html
