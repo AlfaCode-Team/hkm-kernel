@@ -64,6 +64,18 @@ hkm_require_kernel_autoload();
  *   SWOOLE_DISPATCH_MODE unset     Swoole's worker dispatch mode (see below)
  *   SWOOLE_MAX_REQUEST 0           Recycle worker after N requests (0 = never)
  *   SWOOLE_DAEMONIZE   false       Run the server in the background
+ *
+ * Native Windows
+ * --------------
+ * Swoole's Windows build (6.x, on IOCP) has no multi-process Swoole\Http\Server:
+ * there is no fork() to make workers with. It does have the coroutine server,
+ * Swoole\Coroutine\Http\Server, and this file uses it whenever the classic one
+ * is missing. That is ONE process: the kernel is booted once, HKM_WORKERS,
+ * SWOOLE_DISPATCH_MODE, SWOOLE_MAX_REQUEST and SWOOLE_DAEMONIZE do not apply,
+ * and requests run one at a time, the same as a single worker with
+ * SWOOLE_COROUTINE=false. SWOOLE_COROUTINE=true lets them overlap (and
+ * SWOOLE_HOOK_FLAGS then makes blocking calls yield), under the same
+ * coroutine-safety rules as above. Stop it with Ctrl+C.
  */
 
 use AlfacodeTeam\PhpServicePlatform\Kernel\Http\Request;
@@ -83,13 +95,24 @@ use OpenSwoole\Http\Server as SwooleServer;
 // Swoole instead, alias its classes onto them — the three used here are the
 // whole surface. Without this the server refuses to start on a machine whose
 // `hkm doctor` reported a usable Swoole.
-if (!class_exists(SwooleServer::class) && class_exists('Swoole\Http\Server')) {
-    class_alias('Swoole\Http\Server', SwooleServer::class);
+//
+// Request and Response are aliased on their own: Swoole's native Windows build
+// has them (the coroutine server hands them to the handler) but not the classic
+// Http\Server.
+if (!class_exists(SwooleRequest::class) && class_exists('Swoole\Http\Request')) {
     class_alias('Swoole\Http\Request', SwooleRequest::class);
     class_alias('Swoole\Http\Response', SwooleResponse::class);
 }
+if (!class_exists(SwooleServer::class) && class_exists('Swoole\Http\Server')) {
+    class_alias('Swoole\Http\Server', SwooleServer::class);
+}
 
-if (!class_exists(SwooleServer::class)) {
+// No classic server but a coroutine one: Swoole on native Windows. See
+// "Native Windows" above; runCoroutineServer() at the end of this file.
+$coroutineServerOnly = !class_exists(SwooleServer::class)
+    && class_exists('Swoole\Coroutine\Http\Server') && class_exists(SwooleRequest::class);
+
+if (!class_exists(SwooleServer::class) && !$coroutineServerOnly) {
     fwrite(STDERR, "[{{PROJECT_NAME}}] Neither the `openswoole` nor the `swoole` extension is loaded.\n"
         . "Add `extension=openswoole` (or `extension=swoole`) to php.ini.\n");
     exit(1);
@@ -129,6 +152,11 @@ if ($trustedProxies !== '') {
 // Both default to "not set", so an untouched project behaves exactly as before.
 $dispatchMode = (int) (env('SWOOLE_DISPATCH_MODE') ?: 0);
 $hookFlags = (int) (env('SWOOLE_HOOK_FLAGS') ?: 0);
+
+if ($coroutineServerOnly) {
+    runCoroutineServer($host, $port, $env, $rootPath, $coroutine, $hookFlags);
+    exit(0);
+}
 
 $server = new SwooleServer($host, $port);
 $server->set([
@@ -204,8 +232,23 @@ $server->on('workerStop', static function (SwooleServer $server, int $workerId) 
 
 // ── 4. Request handler — route through the kernel HttpPipeline ────────────────
 $server->on('request', static function (SwooleRequest $req, SwooleResponse $res) use ($env, $rootPath, &$kernel): void {
+    serveRequest($req, $res, $kernel, $env, $rootPath);
+});
 
+$server->on('shutdown', static function (): void {
+    echo "[{{PROJECT_NAME}}] Server shutting down\n";
+});
+
+/**
+ * One request through the kernel's HttpPipeline, answered on $res. Shared by the
+ * multi-process server and the coroutine one, so the two cannot drift apart.
+ */
+function serveRequest(SwooleRequest $req, SwooleResponse $res, ?Kernel $kernel, string $env, string $rootPath): void
+{
     try {
+        if ($kernel === null) {
+            throw new \RuntimeException('the kernel is not booted');
+        }
         $request = buildRequest($req);
 
         // Per-request domain resolution. Uses a worker-level cache keyed by basePath,
@@ -256,11 +299,51 @@ $server->on('request', static function (SwooleRequest $req, SwooleResponse $res)
     } finally {
         $kernel?->requestTeardown();
     }
-});
+}
 
-$server->on('shutdown', static function (): void {
-    echo "[{{PROJECT_NAME}}] Server shutting down\n";
-});
+/**
+ * Swoole's coroutine HTTP server, for a Swoole without the multi-process one
+ * (native Windows). One process, one kernel, booted before the first request.
+ *
+ * Every request already runs in its own coroutine here, and a coroutine yields
+ * whenever it writes to its socket (a large body, a stream, a file). So unless
+ * SWOOLE_COROUTINE=true, a one-slot channel lets only one request at a time
+ * into the kernel: the same guarantee one classic worker with coroutines off
+ * gives, that no request sees another's half-finished state.
+ */
+function runCoroutineServer(string $host, int $port, string $env, string $rootPath, bool $coroutine, int $hookFlags): void
+{
+    // Coroutine\run() turns on EVERY runtime hook unless told otherwise, which
+    // the classic server never does. Hooks stay at SWOOLE_HOOK_FLAGS (default
+    // 0, and only with SWOOLE_COROUTINE=true), as they would there. It matters
+    // beyond concurrency: on Windows the file hook makes
+    // file_put_contents(..., LOCK_EX) fail with "Permission denied", and the
+    // kernel writes its compiled manifests that way at boot - so leave
+    // SWOOLE_HOOK_FILE out of the mask on Windows.
+    \Swoole\Coroutine::set(['hook_flags' => $coroutine ? $hookFlags : 0]);
+
+    \Swoole\Coroutine\run(static function () use ($host, $port, $env, $rootPath, $coroutine): void {
+        /** @var Kernel $kernel */
+        $kernel = require $rootPath . '/app/bootstrap/app.php';
+        $gate = $coroutine ? null : new \Swoole\Coroutine\Channel(1);
+
+        $server = new \Swoole\Coroutine\Http\Server($host, $port);
+        $server->handle('/', static function (SwooleRequest $req, SwooleResponse $res) use ($kernel, $env, $rootPath, $gate): void {
+            $gate?->push(true);
+            try {
+                serveRequest($req, $res, $kernel, $env, $rootPath);
+            } finally {
+                $gate?->pop();
+            }
+        });
+
+        echo "[{{PROJECT_NAME}}] Swoole coroutine HTTP server (one process; no multi-process server on this platform)"
+            . "  http://{$host}:{$port}  env={$env}"
+            . "  concurrent=" . ($coroutine ? 'ON' : 'OFF') . "\n";
+        // Blocks until the process is stopped (Ctrl+C).
+        $server->start();
+    });
+}
 
 /**
  * Translate an OpenSwoole request into a kernel Request value object.

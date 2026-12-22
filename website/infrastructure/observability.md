@@ -18,9 +18,28 @@ If a request times out calling a downstream service, that service's logs for the
 
 ### Where it's set
 
-- **HTTP**: `CorrelationIdStage` reads or generates, stores in request attribute.
-- **CLI**: `CliCorrelationIdStage` generates one per invocation.
-- **Worker**: `WorkerLoop` copies the correlation ID from the job payload.
+- **HTTP**: `CorrelationIdStage` reads `X-Request-ID`, falling back to
+  `X-Correlation-ID`, and generates `<Ymd>-<16 hex>` if neither is present. It
+  sets both the `X-Correlation-ID` request header and the `correlation_id`
+  request attribute, and echoes the header back on the response.
+- **CLI**: nothing. The CLI pipeline has no correlation-ID stage — generate one
+  in your command if you want it.
+- **Worker**: nothing automatic. `JobPayload` carries no correlation field, so
+  the ID reaches a job only if the dispatcher puts it in the job's `data`:
+
+  ```php
+  // when dispatching, inside a request
+  $queue->push(SendInvoice::class, [
+      'invoice_id'     => $invoiceId,
+      'correlation_id' => $request->attribute('correlation_id'),
+  ]);
+
+  // inside the job
+  $cid = $payload->data()['correlation_id'] ?? null;
+  ```
+
+The diagram above is what you get once you propagate it yourself; only the HTTP
+leg is wired by the kernel.
 
 Use the correlation ID in every log message your code writes:
 

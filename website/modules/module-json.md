@@ -503,7 +503,7 @@ With full configuration:
 |---|---|---|---|---|
 | `files` | `string[]` | No | `CompileModuleFilesStage` | PHP files to require at boot (helpers, global functions) |
 | `config` | array | No | `ValidateConfigStage` | Environment variables this module reads |
-| `documentation` | string | No | — | Human-readable description (shown on enable/disable) |
+| `documentation` | `string` or `string[]` | No | — (read by `hkm`, not the kernel) | Human-readable description (shown on enable/disable) |
 
 ### `files`
 
@@ -574,7 +574,14 @@ List of environment variables this module reads. The kernel validates each one a
 
 ### `documentation`
 
-A human-readable description of what this module does. Shown when running `hkm plugins enable` or `hkm plugins disable`.
+A human-readable description of what this module does. Shown when running
+`hkm plugins enable` or `hkm plugins disable`.
+
+Nothing in the kernel reads it — it is read by the `hkm` launcher
+(`tools/src/lib/plugin_sources.zig`), which accepts **either a string or an
+array of strings**; an array is joined with single spaces, and non-string
+members are skipped. An empty string, or an array with no string members, is
+treated as absent.
 
 ```json
 {

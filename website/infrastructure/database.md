@@ -176,6 +176,21 @@ if ($db instanceof DriverAware) {
 
 Use this when you must branch SQL for compatibility (e.g., a query builder that generates different SQL per database). Most code should avoid branching and write portable queries instead — hand-writing `ON DUPLICATE KEY` is the canonical example to avoid.
 
+**The `instanceof` is not optional, and neither is the fallback.** The interface
+is opt-in, so a bound port may expose `driver()` without implementing
+`DriverAware` — in which case the check above is `false` and the branch never
+runs. A consumer must still work without it: fall back to configuration.
+
+```php
+$driver = $db instanceof DriverAware
+    ? $db->driver()
+    : env('DB_DRIVER', 'mysql');
+```
+
+Code that hard-requires the interface is unusable against the in-memory fakes
+every test suite binds, which is why the kernel declares it optional rather than
+folding `driver()` into `DatabasePort`.
+
 ## Transactions and the error pipeline
 
 A service-layer exception triggers rollback BEFORE it reaches the error pipeline. The error pipeline logs the exception (and optionally notifies via Slack/mail), but by then the database change has been rolled back:

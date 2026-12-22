@@ -13,7 +13,7 @@ const builtin = @import("builtin");
 ///
 /// Because this is comptime-known, every `if (__DEBUG__)` branch is resolved at
 /// compile time and the dead side is never codegen'd.
-pub const __DEBUG__ = (builtin.mode == .Debug);
+pub const __DEBUG__ = (builtin.mode == .debug);
 
 /// Whether the memory inspector is compiled in at all.
 ///

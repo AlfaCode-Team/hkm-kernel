@@ -29,8 +29,10 @@ hkm list                     list registered projects        (alias: ls)
 hkm update <path|name>       refresh a project's registry entry
 hkm plugins [subcommand]     analyse / manage plugins         (alias: modules)
 hkm ui [subcommand]          federate enabled plugins' UIs into the frontend
+hkm sync [subcommand]        realtime device sync with a lossless history
 hkm ppkg [subcommand]         native package tooling — autoloader, test envs
-hkm doctor                   diagnose the local environment
+hkm doctor [--project]       diagnose the local environment (and one project)
+hkm completions <shell>      print a bash/zsh/fish completion script
 hkm help                     show top-level help
 ```
 
@@ -423,9 +425,18 @@ silently), and the queue is a command-line flag rather than
 
 ```
 hkm list                  list registered projects (name, path, domains)
+hkm list --json           the same, as one JSON document
 hkm ls                    alias for list
 hkm update <path|name>    refresh a project's kernel registry entry
 ```
+
+`--json` prints `{ "registry": "<path>", "projects": [ { "name", "version",
+"path", "domains" } ] }` and nothing else — no banner, no colour — so it can be
+piped into `jq`. The registry path is part of the document on purpose: which
+registry a command read is the single most common surprise (`HKM_KERNEL_HOME`
+selects the kernel's own, which is normally empty), and a consumer that only
+sees an empty `projects` array cannot tell "no projects" from "wrong registry".
+A registry that cannot be read is still a document, with an `error` field.
 
 ---
 
@@ -455,6 +466,7 @@ hkm plugins delete  <name>   [proj]        delete a plugin folder from disk
 hkm plugins make:migration <plugin> <name> add a migration INTO a plugin
 hkm plugins make:seeder    <plugin> <name> add a seeder into a plugin
 hkm plugins make:factory   <plugin> <name> add a factory into a plugin
+hkm plugins outdated [proj]                which installed plugins have a newer release
 ```
 
 ### Options
@@ -465,8 +477,22 @@ hkm plugins make:factory   <plugin> <name> add a factory into a plugin
 --kernel, -k         create/delete a KERNEL plugin (kernel monorepo only)
 --dry-run, -n        preview the change without writing
 --overwrite          update/upgrade: replace published files you edited (see below)
+--json               outdated: emit the report as JSON instead of a table
 --help, -h           show command help
 ```
+
+`hkm plugins outdated --json` prints `{ "project", "plugins": [ { "name",
+"installed", "latest", "remote", "behind" } ], "behind": <count> }`. The
+top-level `behind` count is what a CI step should branch on; a plugin whose
+remote could not be reached appears with `"behind": null` rather than being
+dropped, so a network failure cannot read as "everything is current".
+
+**Unknown flags are refused, not ignored.** `hkm plugins`, `hkm ui`, `hkm new`,
+`hkm module`, `hkm install` and `hkm uninstall` each name an unrecognised option
+and change nothing. The flags people mistype are the ones that hold a command
+back — `--dryrun` for `--dry-run`, `--nochmod` for `--no-chmod`, `--no-dep` for
+`--no-deps` — and a parser that skipped what it did not recognise did the
+destructive thing while reporting the safe one.
 
 ### Project files are never replaced
 
@@ -543,10 +569,35 @@ hkm ui [sync] [path|name]        mirror every enabled plugin's ui/ + regenerate 
 hkm ui list [path|name]          list enabled plugins that ship a UI
 hkm ui link <plugin> [path]      symlink a plugin ui/ for live co-development
 hkm ui unlink <plugin> [path]    drop the symlink, restore a copied mirror
+hkm ui build [path|name]         build every surface with vite
 hkm ui clean [path|name]         remove all generated mirrors + glue
 ```
 
-Flags: `--force`/`-f` overwrites even a linked mirror on `sync`.
+Flags: `--force`/`-f` overwrites even a linked mirror on `sync`;
+`--surface`/`-s <name>` builds one surface; `--list`/`-l` lists the surfaces and
+whether each is built and current.
+
+### `hkm ui build` — every surface, not just the default one
+
+A project's frontend holds one Vite **surface** per directory under
+`frontend/src/surfaces/`, each built with `vite build --mode <surface>` into
+`app/public/build/<surface>/` with its own `manifest-<surface>.json`. A bare
+`npm run build` builds only the default mode, so the other surfaces keep
+shipping whatever bundle was committed — a stale admin console that looks
+current. `hkm ui build` runs the per-surface build for all of them.
+
+```bash
+hkm ui build --list            # what exists, what is built, what is stale
+hkm ui build                   # build every surface
+hkm ui build -s admin          # just one
+```
+
+`--list` calls a surface **stale** when its manifest is older than the newest
+file in either the shared tree (`frontend/src`, excluding `src/surfaces`) or its
+own surface directory. Shared code is included because a change to
+`frontend/src/shared/` invalidates every surface at once, and that is exactly
+the change most likely to be shipped half-built. A surface may rename its Vite
+mode in `frontend/src/surfaces/<name>/surface.json`.
 
 **What `sync` writes** (all generated — do not hand-edit):
 
@@ -573,6 +624,446 @@ source — just the generated `frontend/plugins/` tree and `tsconfig.plugins.jso
 symlink to the plugin's real `ui/`, so edits flow both ways while you work; `hkm
 ui unlink` restores the copy. `sync` leaves a linked mirror alone unless
 `--force` is given.
+
+---
+
+## hkm sync — realtime device synchronisation
+
+A self-hosted replacement for Firebase/Firestore offline sync and MongoDB Atlas
+Device Sync, built into the launcher. Devices write while offline, sync when they
+can, and **every write is kept** — merges pick a winner, the history keeps both
+sides. Two devices that each add `+1` offline produce `+2`, not `+1`.
+
+```bash
+# server
+hkm sync init --dir /srv/realm --name hq
+hkm sync serve --dir /srv/realm --listen 0.0.0.0:9777 --token "$SECRET"
+
+# device
+hkm sync clone 10.0.0.4:9777 --dir ~/.hkm/realm --token "$SECRET" --name ward-tablet
+hkm sync inc patients p1 visits 1          # works with no network
+hkm sync set patients p1 vitals.bp "128/82"
+hkm sync now 10.0.0.4:9777 --token "$SECRET"
+hkm sync get patients p1
+
+# or let it run: reconcile over HTTP, then stay live over a WebSocket
+hkm sync watch 10.0.0.4:9777 --token "$SECRET" --follow
+```
+
+### Subcommands
+
+```
+init [--name N]                 create a realm (a synchronising data set)
+clone <endpoint>                create a realm that replicates a server's
+serve [--listen a] [--socket p] serve this realm over TCP and/or a unix socket
+
+set <coll> <doc> <path> <val>   last-write-wins field; val is JSON or a bare word
+inc <coll> <doc> <path> <n>     add to a counter — never loses a concurrent add
+add <coll> <doc> <path> <m>     add a set member
+rm  <coll> <doc> <path> <m>     remove a set member
+del <coll> <doc> [path]         delete a field, or the document with no path
+
+get <coll> <doc>                the merged document, as JSON
+ls [collection]                 collections, or a collection's documents
+                                (both scoped by --partition)
+log [--since N] [--limit N]     the op history (--json for one op per line)
+stat                            ops, size, cursor, devices, prune horizon
+devices                         every device and how far it has acknowledged
+forget <device>                 drop a dead device's hold on compaction
+
+now <endpoint>                  push then pull — a full two-way sync
+push <endpoint>                 send our ops only
+pull <endpoint>                 receive their ops only
+watch <endpoint>                reconcile over HTTP, then stay live over a WebSocket
+who <endpoint>                  which devices are connected, and on what transport
+
+group create <g>                declare a group — one organisation or tenant
+project create <g.p>            declare a project inside a group
+room create <g.p.r>             declare a room — one live collaboration space
+group|project|room ls [scope]   what the directory declares
+rooms                           scopes that actually hold data
+members <scope>                 every device that may enter, and how
+grant <scope> <device>          let a device in   (--role owner|editor|viewer)
+revoke <scope> <device>         take it away (the grant stays in the history)
+
+consume <endpoint> --group g    read the log at a named group's own pace
+consumers                       every group, its offset and how far behind it is
+retire <group>                  release a dead group's hold on compaction
+
+cred issue <id>                 mint one revocable secret for one device
+cred rotate <id>                a NEW secret for the same credential (after a leak)
+cred renew <id>                 push the expiry out, same secret
+cred revoke <id>                lock that device out, with the server running
+cred ls                         every credential, its scope and what is left of it
+
+key new <file>                  generate a 256-bit key file, mode 0600
+key show                        is this realm encrypted, and does my key open it
+key set                         encrypt a cleartext realm in place
+key rotate                      re-encrypt under a new key
+key clear --yes                 remove encryption at rest
+
+verify [--repair]               re-check every checksum and the hash chain
+compact [--prune] [--keep D]    rewrite the log; --prune drops superseded ops
+backup <dest>                   a verified copy, taken while the server runs
+```
+
+### Options
+
+```
+--dir PATH            realm directory          (default: var/sync/default)
+--token SECRET        shared secret for serve/clone/push/pull/now
+--name LABEL          how this device appears in the peer's device list
+--scope PATH          group.project.room — the scope to read or write
+--room PATH           the same field, spelled for a room
+--partition NAME      the same field, under its original name
+--deep                ...and every scope beneath it
+--listen HOST:PORT    serve: TCP address       (default: 127.0.0.1:9777)
+--socket PATH         serve: also listen on a unix socket
+--no-http             serve: refuse the HTTP bridge, leaving line + WebSocket
+--require-membership  serve: a device must be in the room's member list
+--partition-token P:S serve: a token granting ONLY the subtree P (repeatable)
+--origin URL          serve: a browser origin allowed to upgrade (repeatable)
+--idle SECONDS        serve: close a silent connection  (default: 120, 0 = off)
+--insecure-cleartext  serve: allow a non-loopback port with no TLS in front of it
+--max-log-mb N        ceiling on the oplog, which is also its memory cost
+--tls-ca FILE         client: trust this PEM of authorities, not the system store
+--tls-self-signed     client: accept a self-signed server certificate
+--tls-insecure        client: encrypt but verify nothing (development only)
+--read-only           cred issue: the credential may read but never write
+--device ID           cred issue: accept the credential only from this device
+--expires-in 30d      cred issue/renew: s, m, h, d or w; a bare number means days
+--never-expires       cred issue/renew: no expiry (the default for issue)
+--may-forward         cred issue: may write ops attributed to OTHER devices (relays)
+--key-file FILE       the realm's encryption key, 64 hex characters
+--passphrase-env VAR  derive the key from the passphrase in that variable
+--passphrase-file F   derive it from the passphrase in that file
+--new-key-file FILE   key rotate: the key to move TO
+--new-passphrase-env V  key rotate: the passphrase to move TO
+--yes                 key clear: confirm removing encryption at rest
+--role ROLE           grant: owner, editor or viewer   (default: editor)
+--group NAME          consume: the consumer group
+--from N              consume: replay from this offset instead of resuming
+--follow              consume/watch: keep going instead of one pass
+--wait MS             watch/consume: how long a poll may be held (default 25000)
+--live-above N        watch: hold a socket only when N devices are online
+--since N / --limit N log: window over the op history
+--keep DAYS           compact: retention floor (default: 7, 0 to reclaim all)
+--repair              verify: truncate a corrupt log to its last good record
+--json                log: machine-readable output
+```
+
+An unrecognised `--flag` is an error, not a positional argument.
+
+Endpoints are `host:port`, a bare host (port 9777), `unix:/path`, `/path`, or a
+URL. A URL is how you ask for TLS:
+
+| Endpoint | Encrypted | Verified | Default port |
+|---|---|---|---|
+| `https://host`, `wss://host` | yes | chain **and** hostname | 443 |
+| `http://host`, `ws://host` | no | — | 80 |
+| `host`, `host:port` | no | — | 9777 |
+
+The unscheme'd spellings mean what they always did, so nothing that already
+works changed. `--tls-ca` is the right answer for an internal CA — it *narrows*
+the issuers that are trusted for this realm, rather than weakening the check —
+and `--tls-insecure` is defeated by anyone who can answer the DNS query, so it
+belongs nowhere but a laptop.
+
+### One writer per realm
+
+A writable realm holds an exclusive lock on `<dir>/lock`. A second `serve`, or a
+`set` while a server is running, is refused:
+
+```
+■  another process already has this realm open for writing (/srv/realm)
+```
+
+That is deliberate. Two writers each hold their own copy of the log and append at
+their own offsets, so the second write lands on top of the first — and both are
+told they succeeded. `stat`, `log`, `verify`, `devices`, `get` and `ls` take no
+lock and work against a live realm.
+
+### Scopes, rooms and project groups
+
+A scope is a dotted path, at most four segments deep, and it is part of a
+document's identity — `(scope, collection, doc)` — so the same document id in two
+scopes is two documents:
+
+```
+""                       the realm's default scope
+acme                     a GROUP    — one organisation, one tenant
+acme.clinic              a PROJECT  — one body of work in that group
+acme.clinic.triage       a ROOM     — one live collaboration space
+acme.clinic.triage.bay-3 a SUB-ROOM — as deep as it goes
+```
+
+`--scope` (or `--room`, or `--partition` — one field, three spellings) scopes a
+write, a `get`, an `ls`, a `log`, a `pull` and a `watch`. `--deep` widens a read
+to everything beneath the scope named; without it a read sees exactly that scope.
+Prefix matching is on **segments**, so a token for `acme` reaches
+`acme.clinic.triage` and does **not** reach `acme-corp`.
+
+Groups, projects, rooms and member rows are ordinary CRDT documents in the same
+log, so they can be created offline, they merge rather than last-write-wins, and
+they sync to devices for free:
+
+```
+hkm sync group   create acme
+hkm sync project create acme.clinic
+hkm sync room    create acme.clinic.triage
+hkm sync grant   acme.clinic.triage 7f3a… --role editor
+hkm sync members acme.clinic.triage
+hkm sync rooms                 # scopes that hold data, not merely declarations
+hkm sync who 10.0.0.4:9777 --scope acme --deep --token "$SECRET"
+```
+
+Six gates decide what a connection may do, in this order:
+
+| Gate | Decides | Refusal |
+|---|---|---|
+| Credential expiry | whether the credential is still inside its window — checked on **every** operation, not only at the handshake | `credential_expired` |
+| Scope token or credential | which subtree a connection may touch at all | `out_of_scope` |
+| Credential flag | a credential issued `--read-only` never writes, whatever the directory says | `read_only_credential` |
+| Attribution | a credential writes only its own device's ops, unless issued `--may-forward` | `not_your_op` |
+| Membership (`serve --require-membership`) | whether this *device* is in the room | `not_a_member` |
+| Role | `owner`/`editor` may write, `viewer` may not; `owner` alone may change the directory | `read_only_member`, `not_an_owner` |
+
+A client picks the scope it asks for, so scoping alone is correctness, not
+permission. If two tenants share a realm, give each a token that grants only its
+own subtree:
+
+```
+hkm sync serve --dir /srv/realm \
+    --partition-token tenantA:"$A_SECRET" \
+    --partition-token tenantB:"$B_SECRET"
+```
+
+The realm-wide `--token` still grants everything, which is what `clone` and
+server-to-server sync need — and it **bypasses the membership check**, so keep
+it for operators and issue scope tokens to devices, or membership buys nothing.
+Declare the directory and grant the devices *before* starting a server with
+`--require-membership`: against an empty directory the flag refuses every
+scope-token device, and `serve` says so at startup.
+
+### Per-device credentials
+
+A shared token cannot be revoked for one holder: rotating it locks everyone
+out, and nothing says which device leaked it. `cred` mints one secret per
+device instead.
+
+```
+hkm sync cred issue ward-tablet --scope acme.clinic --name "ward tablet 3"
+hkm sync cred issue reporting   --scope acme --read-only
+hkm sync cred issue kiosk       --device 7f3a9c21bb04e5d8   # pinned to one device
+hkm sync cred issue contractor  --scope acme.clinic --expires-in 30d
+hkm sync cred issue relay       --may-forward             # may carry other devices' ops
+hkm sync cred ls
+hkm sync cred revoke ward-tablet
+```
+
+The secret is printed **once**; only its SHA-256 is kept, in `creds.json` —
+server-local, and deliberately never in the oplog, because the oplog
+replicates to every device. `cred` does not open the realm or take its lock, so
+issuing and revoking work against a running server, and a revoke takes effect
+on the next connection rather than at the next restart.
+
+A credential grants data, never operator authority: however wide its scope, it
+does not bypass the membership gate and cannot retire a consumer group. That
+stays with the realm token.
+
+**Expiry is the control that works when nobody is watching.** Revocation needs
+somebody to notice; the returned laptop and the contractor's tablet are exactly
+the cases where nobody does.
+
+```
+hkm sync cred issue  contractor --expires-in 30d
+hkm sync cred renew  contractor --expires-in 90d   # same secret, new date
+hkm sync cred renew  contractor --never-expires
+hkm sync cred ls                                   # labels EXPIRED, shows what is left
+```
+
+It is enforced at the handshake **and on every operation after it**, reads
+included — an expiry checked only at the handshake is one a long-lived
+WebSocket outlives by never reconnecting. The refusal is `credential_expired`,
+named rather than lumped in with `unauthorised`, so a device can say "ask for a
+new credential" instead of sending somebody to look for a network fault.
+
+**`rotate` is for a leak, `revoke` is for a loss, `renew` is for a date.**
+
+```
+hkm sync cred rotate ward-tablet    # new secret, same id, scope, pin, flags and expiry
+```
+
+`revoke` + `issue` cannot replace `rotate`: a revoked id stays spoken for on
+purpose, so nothing written against that id in an audit trail can be
+reassigned to a different device. `renew` works on a credential that has
+already lapsed — which is the usual case, since the way you discover an expiry
+is that something stopped working — but a **revoked** credential is never
+renewed back into service.
+
+**A credential writes only its own device's ops.** An op carries the device
+that wrote it, and a device credential may push only ops bearing the id it said
+hello as (`not_your_op` otherwise; a mixed batch is refused whole, before
+anything is appended). That closes forged authorship, and a subtler problem: an
+op's identity is `(device, dev_seq)`, so writing in another device's name burns
+sequence numbers that device's real writes would later be de-duplicated against
+and dropped as "already seen", with a success reported each time.
+
+Relays are the exception, because transitive replication needs one — `hkm sync
+now` offers a peer everything it has, including ops from a third replica. Use
+the realm token (which has no device identity to confine, and is what a
+server-to-server replica presents) or `cred issue --may-forward`.
+
+### Encryption at rest
+
+`key set` encrypts the oplog with XChaCha20-Poly1305 — every op, so every
+document, value, collection and document name, and the whole directory of
+groups, projects, rooms and memberships.
+
+```
+hkm sync key new /etc/hkm/realm.key              # 64 hex characters, mode 0600
+hkm sync key set    --key-file /etc/hkm/realm.key
+hkm sync key show   --key-file /etc/hkm/realm.key
+hkm sync key rotate --key-file old.key --new-key-file new.key
+hkm sync key clear  --key-file new.key --yes     # back to cleartext
+export HKM_SYNC_KEY_FILE=/etc/hkm/realm.key      # so serve and every command find it
+```
+
+A new realm can start encrypted: `hkm sync init --key-file …`, and
+`hkm sync clone --key-file …` gives the local replica its **own** key, unrelated
+to the server's.
+
+A passphrase works instead of a key file — `--passphrase-env VAR` or
+`--passphrase-file FILE` — stretched with Argon2id, whose cost is written into
+the file so the defaults can rise later without orphaning existing realms.
+**There is no `--passphrase <value>`**: a passphrase on a command line is in
+the shell history and in `ps` output for every user on the machine.
+
+What is encrypted, and what is not:
+
+| file | holds | encrypted |
+|---|---|---|
+| `oplog.hkml` | every op: documents, values, names, the directory | **yes** |
+| `realm.json` | realm id, this replica's device id, format version | no |
+| `devices.json` | device ids, labels, acknowledgement cursors | no |
+| `peers.json` | peer addresses and cursors | no |
+| `consumers.json` | consumer group names and offsets | no |
+| `creds.json` | credential ids, labels, scopes, SHA-256 hashes | no (hashes, not secrets) |
+
+A stolen realm directory therefore yields no document content without the key,
+and no usable credential either way — but it does yield the shape of the
+deployment.
+
+Four things to know before you turn it on:
+
+* **a mismatch is an error both ways.** `KeyRequired` for an encrypted realm
+  opened with no key; `NotEncrypted` for a cleartext realm opened *with* one.
+  The second matters most: a command that passes a key believes its writes are
+  encrypted, so appending cleartext quietly would make that false;
+* **a lost key is a lost realm.** There is no escrow and no recovery, which is
+  why `key new` refuses to overwrite an existing key file;
+* **an encrypted record costs 44 bytes more on disk**, and the ceiling counts
+  disk bytes — so a realm near its ceiling cannot be encrypted in place.
+  `key set` refuses with the original untouched rather than failing part way;
+* **`key set`, `key rotate` and `key clear` rewrite the whole oplog** and swap
+  it in by rename, so an interruption changes nothing. Sequence numbers are
+  preserved, so no device re-sends its history.
+
+`hkm sync stat` reports whether a realm is encrypted, and `serve` says so on
+every start — in both directions, because an operator who believes a realm is
+encrypted and whose logs never said otherwise has no way to find out before
+somebody else does.
+
+### Durable streams — consumer groups
+
+A consumer group is a named, durable read position stored **inside** the realm,
+for a pipeline that is not a replica: a billing job, a webhook relay, a search
+indexer. Its committed offset is a floor under compaction, so a pipeline that was
+down for a day finds its backlog still there rather than reclaimed.
+
+```
+hkm sync consume 10.0.0.4:9777 --group billing --follow --token "$SECRET"
+hkm sync consumers --dir /srv/realm     # offsets, lag, and the horizon they pin
+hkm sync retire billing --dir /srv/realm  # release the hold; the record is kept
+```
+
+Delivery is at-least-once and records are committed *after* they are written out,
+so a crash replays rather than skips; op ids make the replay harmless. A group
+needs the realm token, because creating one is the power to stop a realm's log
+ever shrinking — and a group that stops committing holds the log open for ever,
+which is what `retire` is for. `consumers` and `retire` read and write the
+server's own realm, so they run there with its `--dir`.
+
+This is **not** a broker: no replication factor, no leader election, no partition
+rebalancing. Durability against a failed disk comes from `hkm sync watch --follow`
+into a cloned realm on another machine.
+
+### Merge rules
+
+| Write | Merge | Concurrent writes |
+|---|---|---|
+| `set` | last-write-wins by HLC | winner shown, loser kept in the log |
+| `inc` | commutative addition | **both applied** — the sum |
+| `add` / `rm` | set union; an exact stamp tie is broken by device id | both members present |
+| `del` | ordered tombstone | a later write resurrects the field |
+
+### What clients talk to it — three protocols, one port
+
+The first byte decides, and there is no flag for it:
+
+| It is | When | Used for |
+|---|---|---|
+| the line protocol | the first byte is `{` | unix sockets, server-to-server, the CLI |
+| a WebSocket | an HTTP request naming `Upgrade: websocket`, with a key | the live channel: browsers, phones, anything behind a proxy |
+| the HTTP bridge | any other HTTP request | `POST /sync`, `GET /healthz` — reconciling, and hostile proxies |
+
+All three carry the same newline-delimited JSON, the same token, the same gates
+and the same cursors. `serve --no-http` drops the third (and `/healthz` with it).
+
+All three also run inside TLS when the endpoint is an `https://` or `wss://`
+URL — the client terminates it, so the WebSocket upgrade and the `POST /sync`
+happen *within* the encrypted stream. The **server** speaks no TLS: bind it to
+loopback and put nginx, Caddy or a mesh sidecar in front.
+
+```
+# the shape the server refuses to let you get wrong
+hkm sync serve --dir /srv/realm --listen 127.0.0.1:9777 --token "$SECRET"
+# nginx stream { listen 443 ssl; proxy_pass 127.0.0.1:9777; }
+hkm sync watch https://realm.example.com --token "$SECRET" --follow
+```
+
+A non-loopback bind is refused unless a credential exists, every token is at
+least 16 bytes, and `--insecure-cleartext` says the route to the port is
+already private.
+
+A device has two jobs and they want different transports. *Catching up* is
+bounded, resumable work where a dropped link should cost one page, which is HTTP.
+*Staying live* is unbounded and mostly silence, which is a socket. `hkm sync
+watch` does both in that order:
+
+```
+hkm sync watch 10.0.0.4:9777 --token "$SECRET" \
+    --room acme.clinic.triage --follow --live-above 2
+```
+
+It reconciles over HTTP, then holds a WebSocket — and only while at least
+`--live-above` devices are online in that room, because a room with nobody else
+in it has nobody to be live with. If the upgrade is blocked by a middlebox it
+stays on HTTP long polling rather than giving up; if the bridge is off it
+reconciles over the line protocol instead. Each round reports which transport
+each phase actually used.
+
+A `pull` with `wait` long-polls on any of the three, so a change on one device
+reaches the others without polling in a loop.
+
+> `serve` refuses to bind a non-loopback address without `--token`, and there is
+> no TLS inside it: terminate TLS in front for anything off-host. A browser
+> needs `--origin` — WebSocket ignores the same-origin policy, so without an
+> allow-list any page a user visits could drive a loopback realm. **Read
+> `tools/docs/hkm-sync-production-rules.md` before running this for anyone but
+> yourself** — it is the rules-and-precautions list, from device identity and
+> clocks through modelling, compaction, security and operations. The engine
+> reference is `tools/docs/hkm-sync.md`.
 
 ---
 
@@ -1491,6 +1982,109 @@ publish on the next enable. Migrations get a UTC timestamp prefix
 
 ---
 
+## hkm doctor — is this machine able to run the kernel
+
+```
+hkm doctor                          check the machine
+hkm doctor --project [path|name]    …and check one project as well
+hkm doctor --json                   the same findings as one JSON document
+```
+
+`hkm doctor` is the single authority on whether a machine can run the kernel.
+It exits **0 only when every hard requirement passes**, so it works unchanged as
+a deploy gate; soft findings are reported as warnings and do not fail it.
+
+What the machine check covers:
+
+| Section | What it answers |
+|---|---|
+| Platform | OS and architecture |
+| Launcher | where the launcher lives, and whether its directory is on `PATH` |
+| Installs | the system and user kernel installs, their versions and whether their deps are in place |
+| Kernel | the resolved CLI path, how it was resolved, and whether the kernel root was found |
+| Configuration | `~/.config/hkm/config.env`, the userdata dir, whether it is writable, and the registry |
+| Tooling | php, composer, git, node, npm, vips — present, and where |
+| PHP runtime & extensions | the version against the kernel's floor, every required extension, the PDO drivers, `memory_limit`, and the optional extensions with what each unlocks |
+| PHP-FPM | whether a master is running, and whether the binary it is running **still exists on disk** |
+
+The php-fpm check exists because of one specific, silent failure: `brew upgrade
+php` replaces the Cellar binary, the running master keeps serving from the path
+it started with, and **every site it serves answers 500** until it is restarted.
+Nothing else reports this — the pool is up, the socket accepts, PHP on `PATH` is
+fine — so doctor compares the running master's executable path against the
+filesystem and fails hard when it has gone.
+
+`--project` adds a per-project section:
+
+| Item | What it answers |
+|---|---|
+| `root` | which directory the name or path resolved to |
+| `vendor/autoload.php` | present — nothing boots without it |
+| `.env` | present — the boot reads it for every declared key |
+| `plugins` | how many are installed (a git clone does not carry them) |
+| `declared env keys` | every **required** key the installed plugins declare is set in `.env`; optional keys absent are counted, not faulted |
+| `BOOT_CACHE` | set — without it PHP-FPM recompiles every manifest on every request |
+| `var/` | writable by the account that will serve the site |
+| `proj.json domains` / `registry domains` | the two counts agree |
+| `registry` / `registered as` | which registry was consulted, and under what name |
+
+The declared-env-key check reads each installed plugin's own `module.json`
+`config[]`, so it fails on the same missing key the kernel would fail the boot
+on — before a deploy, rather than on the first request. The domain comparison
+catches a host added to `proj.json` without a following `hkm update`, which
+otherwise presents as a route resolving on one domain and 404ing on another.
+
+The registry line is printed whether or not the project is found in it, and
+"unknown — no project registry on this machine" is reported separately from
+"NO". Those are different problems: the second means the project is not
+registered, the first usually means `HKM_KERNEL_HOME` pointed the command at the
+kernel's own (empty) registry.
+
+`--json` prints `{ "tool", "ok", "sections": [ { "name", "items", "notes" } ],
+"failures", "warnings" }` and nothing else. `ok` mirrors the exit code.
+
+---
+
+## hkm completions — shell completion
+
+```
+hkm completions bash
+hkm completions zsh
+hkm completions fish
+```
+
+Each prints a script on stdout and installs nothing: where completions belong
+differs by shell, OS and install method, and writing into a system directory is
+not a thing a diagnostic-shaped command should do unasked.
+
+```bash
+hkm completions bash > /etc/bash_completion.d/hkm      # or source it from ~/.bashrc
+hkm completions zsh  > "${fpath[1]}/_hkm"              # then: compinit
+hkm completions fish > ~/.config/fish/completions/hkm.fish
+```
+
+The scripts complete verbs and each verb's subcommands. They are generated from
+the same tables the CLI dispatches on, so a new verb appears in them without a
+second edit.
+
+---
+
+## Platform support
+
+| Platform | State |
+|---|---|
+| macOS (arm64, x86_64) | supported — CI runs the full test suite |
+| Linux (x86_64, aarch64) | supported — CI runs the full test suite |
+| Windows | **cross-compiles, untested** |
+
+The Windows target builds, and the path handling accepts `\` separators, but no
+CI job runs the suite there and no release is validated on it. Treat a Windows
+build as unsupported until that changes: the service, permission and php-fpm
+work is POSIX-shaped, and `hkm doctor` cannot vouch for a machine it has never
+been run on. WSL is the supported way to use `hkm` on Windows.
+
+---
+
 ## Environment variables
 
 ```
@@ -1506,6 +2100,8 @@ HKM_PLUGIN_TESTS_COMPOSER  force `composer install` for plugin test runs
                            instead of the native offline test environment
 HKM_PKG_CACHE          where `hkm ppkg install` caches downloaded archives
 HKM_PKG_JOBS           concurrent downloads (default 8, max 16)
+HKM_SYNC_DIR           default realm directory for `hkm sync`
+HKM_SYNC_TOKEN         default shared secret for `hkm sync`
 ```
 
 ## --dev — target the development kernel

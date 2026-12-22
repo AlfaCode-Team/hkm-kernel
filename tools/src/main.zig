@@ -12,6 +12,8 @@ const module_cmd = @import("commands/module.zig");
 const ui_cmd = @import("commands/ui.zig");
 const cli_cmd = @import("commands/cli.zig");
 const service_cmd = @import("commands/service.zig");
+const sync_cmd = @import("commands/sync.zig");
+const completions_cmd = @import("commands/completions.zig");
 const doctor_cmd = @import("commands/doctor.zig");
 const upgrade_cmd = @import("commands/upgrade.zig");
 const uninstall_cmd = @import("commands/uninstall.zig");
@@ -35,6 +37,7 @@ fn printHelp(allocator: std.mem.Allocator, io: std.Io, env: *std.process.Environ
     prompt.item("hkm cli [command]", "run a project's console interactively");
     prompt.item("hkm worker [args]", "run a project's queue worker");
     prompt.item("hkm service [verb]", "run that worker as a systemd/launchd service");
+    prompt.item("hkm sync [init|serve|now|…]", "device synchronisation — offline writes, lossless history");
     prompt.item("hkm list", "list registered projects (alias: ls)");
     prompt.item("hkm discover [root]", "find projects on disk and register them (alias: scan)");
     prompt.item("hkm plugins [path|name]", "analyse a project's enabled plugins/modules");
@@ -46,7 +49,8 @@ fn printHelp(allocator: std.mem.Allocator, io: std.Io, env: *std.process.Environ
     prompt.item("hkm upgrade [--check]", "update YOUR install; sudo hkm upgrade updates the system one");
     prompt.item("hkm upgrade --local", "install THIS checkout over an installed kernel");
     prompt.item("hkm uninstall", "remove every hkm install (keeps projects + registry)");
-    prompt.item("hkm doctor", "diagnose the local environment");
+    prompt.item("hkm doctor [--project] [--json]", "diagnose the local environment (and one project)");
+    prompt.item("hkm completions <shell>", "print a bash/zsh/fish completion script");
     prompt.item("hkm version", "kernel version in each install scope (also --version, -v)");
     prompt.item("hkm help", "show this help");
     prompt.item("hkm <cmd> --dev", "use the development kernel (this monorepo) instead of the installed stable copy");
@@ -194,7 +198,11 @@ pub fn main(init: std.process.Init.Minimal) !void {
     // HKM_MEM_STRICT turns a leak into a failing exit status, so CI can treat
     // leaks as build failures rather than something a human has to notice in
     // scrollback. Never overrides a real command failure.
-    if (teardown == .leaked and code == 0 and memory_strict) {
+    // `memory.long_lived_leaked` covers `hkm sync serve`, which allocates from
+    // its own process-lifetime allocator rather than the manager's arena — see
+    // the flag's own comment for why that was invisible here before.
+    const leaked = teardown == .leaked or memory.long_lived_leaked;
+    if (leaked and code == 0 and memory_strict) {
         std.process.exit(70); // EX_SOFTWARE
     }
 
@@ -403,6 +411,11 @@ fn dispatch(init: std.process.Init.Minimal, mm: *memory.Manager) !u8 {
         banner.printShort(io);
         return 0;
     }
+    if (std.mem.eql(u8, cmd, "completions") or std.mem.eql(u8, cmd, "completion")) {
+        var scope = CmdScope.begin(mm, "completions");
+        defer scope.end();
+        return try completions_cmd.run(scope.allocator(), io, &env_map, args);
+    }
     if (std.mem.eql(u8, cmd, "version")) {
         var scope = CmdScope.begin(mm, "version");
         defer scope.end();
@@ -412,6 +425,14 @@ fn dispatch(init: std.process.Init.Minimal, mm: *memory.Manager) !u8 {
         var scope = CmdScope.begin(mm, "upgrade");
         defer scope.end();
         return try upgrade_cmd.run(scope.allocator(), io, &env_map, args);
+    }
+    // Handled natively in Zig: the sync engine is the launcher's own, with no
+    // PHP in the path — a device syncing in the field has a binary, not a
+    // runtime.
+    if (std.mem.eql(u8, cmd, "sync")) {
+        var scope = CmdScope.begin(mm, "sync");
+        defer scope.end();
+        return try sync_cmd.run(scope.allocator(), io, &env_map, args);
     }
     if (std.mem.eql(u8, cmd, "uninstall")) {
         var scope = CmdScope.begin(mm, "uninstall");

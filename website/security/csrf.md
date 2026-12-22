@@ -293,13 +293,18 @@ $deleteToken = CsrfTokenLayer::make(
     43200,
     'delete-invoice:' . $invoiceId,
 );
+```
 
-// Pass to the template
+Pass it to the template:
+
+```html
 <form method="POST" action="/api/invoices/{{ $id }}/delete">
     <input type="hidden" name="_csrf_token" value="{{ $deleteToken }}">
     <button type="submit">Delete</button>
 </form>
+```
 
+```php
 // In the controller, verify the scoped token
 // (the action is already encoded in the token; just verify the token)
 $token = $request->input('_csrf_token');

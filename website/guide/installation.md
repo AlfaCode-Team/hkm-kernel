@@ -77,27 +77,30 @@ The launcher self-locates its kernel, so the bundle works from any directory.
 
 Download `hkm-kernel-<version>-windows-x64.msi` from [Releases](https://github.com/AlfaCode-Team/hkm-kernel/releases) and double-click it. You do not need PHP or Composer first; the installer gets them:
 
-- installs `hkm` and the kernel **for the current user** (no admin rights) into `%LOCALAPPDATA%\Programs\HKM`
+- asks **who to install for**. **Just me** (the default) needs no admin rights and installs into `%LOCALAPPDATA%\Programs\HKM`. **Everyone on this computer** asks for admin rights and installs into `C:\Program Files\HKM`, on the machine `PATH`. With "everyone", each user should run `hkm-config check` once so their project list is kept in their own `%LOCALAPPDATA%\HKM\data`
 - downloads a private **PHP 8.4** into `HKM\php\` and writes its `php.ini` with the extensions the kernel needs (openssl, curl, mbstring, fileinfo, zip, pdo_mysql, pdo_sqlite), plus the optional ones the PHP download includes: **gd, intl, sodium** and **opcache**
-- downloads **redis** (`php_redis.dll`) built for that exact PHP from PHP's official Windows PECL builds. This step is optional: if it can't be downloaded, the install continues without it. Set `HKM_SKIP_REDIS=1` to skip it.
+- downloads **redis** (`php_redis.dll`) and **swoole** (`php_swoole.dll`) built for that exact PHP from PHP's official Windows PECL builds. These steps are optional: if one can't be downloaded, the install continues without it. Set `HKM_SKIP_REDIS=1` or `HKM_SKIP_SWOOLE=1` to skip one.
 - installs the Microsoft Visual C++ runtime if PHP needs it. That step asks for admin permission once.
 - downloads **Composer** into `HKM\composer\` and runs `composer install` for the kernel
-- adds `HKM`, `HKM\php` and `HKM\composer` to your user `PATH`, and sets `HKM_PHP_BIN` so `hkm` always uses that PHP, even if an older one is earlier on `PATH`
+- adds `HKM`, `HKM\php` and `HKM\composer` to `PATH` (yours for "just me", the machine's for "everyone"), and sets `HKM_PHP_BIN` so `hkm` always uses that PHP, even if an older one is earlier on `PATH`
 
 Then open a **new** terminal (so it sees the new `PATH`) and run `hkm doctor`.
 
 Silent and offline installs:
 
 ```powershell
-# silent, with a log
+# silent, just for you, with a log
 msiexec /i hkm-kernel-<version>-windows-x64.msi /qn /l*v install.log
+
+# silent, for everyone (run from an administrator terminal)
+msiexec /i hkm-kernel-<version>-windows-x64.msi ALLUSERS=1 /qn /l*v install.log
 
 # no internet for PHP: hand it a PHP 8.4 x64 Non Thread Safe zip
 # (Composer still needs network to fetch the kernel's packages)
 msiexec /i hkm-kernel-<version>-windows-x64.msi HKM_PHP_ZIP=C:\Downloads\php-8.4-nts-Win32-vs17-x64.zip
 ```
 
-If any step fails, the installer rolls back completely. `%TEMP%\hkm-kernel-setup.log` says which step failed and why.
+If any step fails, the installer rolls back completely. `%TEMP%\hkm-kernel-setup.log` says which step failed and why (`C:\Windows\Temp\hkm-kernel-setup.log` for an "everyone" install).
 
 **Upgrading:** run the newer `.msi`. PHP and Composer are reused, and only the kernel and its `vendor\` are refreshed.
 **Uninstalling:** *Settings → Apps → HKM Kernel*. This removes the files, PHP, Composer, `vendor\`, the `PATH` entries and `HKM_PHP_BIN`. It keeps your project registry (`hkm-kernel\projects\projects.json` and `platform.json`), so a reinstall finds your projects again.
@@ -162,8 +165,8 @@ The launcher **self-locates** the kernel by looking for `../lib/hkm-kernel` rela
 - No environment variables required on a standard install
 - Moving the bin/ and lib/ folders together keeps it working
 - Homebrew and the installer script handle the layout automatically
-- On Windows the layout is flatter: `hkm.exe` sits next to the `hkm-kernel\` folder, and the launcher looks there first. `hkm doctor` reports two scopes there: **user**, `%LOCALAPPDATA%\Programs\HKM\hkm-kernel` (where the `.msi` installs), and **system**, `%ProgramFiles%\HKM\hkm-kernel` (for a machine-wide copy). `HKM_PREFIX` moves the user one. The config file is `%USERPROFILE%\.config\hkm\config.env`.
-- Swoole and OpenSwoole do not run on native Windows. Use WSL or Docker for the long-lived server.
+- On Windows the layout is flatter: `hkm.exe` sits next to the `hkm-kernel\` folder, and the launcher looks there first. `hkm doctor` reports two scopes there: **user**, `%LOCALAPPDATA%\Programs\HKM\hkm-kernel` (where the `.msi` installs), and **system**, `%ProgramFiles%\HKM\hkm-kernel` (for a machine-wide copy). `HKM_PREFIX` moves the user one. The `.msi`'s **Just me** choice installs the first, **Everyone** the second. The config file is `%LOCALAPPDATA%\HKM\config.env` and `hkm-config check` keeps the project registry in `%LOCALAPPDATA%\HKM\data`, both outside the program folder. hkm 1.22.5 and older used `%USERPROFILE%\.config\hkm` and `%USERPROFILE%\.local\share\hkm`: the first `hkm` or `hkm-config` run of a newer version moves them.
+- The installers add **swoole** on Windows, and `hkm run --swoole` works there. Swoole's native Windows build has no multi-process `Swoole\Http\Server`, so `app/swoole/index.php` serves with its coroutine server instead: **one process**, the kernel booted once, requests one at a time unless `SWOOLE_COROUTINE=true`. `HKM_WORKERS` and the other multi-process settings do not apply. For several worker processes, use WSL or Docker. OpenSwoole has no Windows build.
 
 If you install to a non-standard location, set `HKM_KERNEL_HOME` to the kernel root for `hkm` to find it.
 

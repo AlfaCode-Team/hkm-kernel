@@ -6,6 +6,213 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-22
+
+### Added
+
+- **The device-sync engine is in the repository.** `tools/src/sync/` — the CRDT
+  fold, hybrid logical clocks, the line protocol, the WebSocket and HTTP
+  transports, the store, the server and the edge — together with the `hkm sync`
+  command and the C ABI in `capi.zig`. It had been built in a working tree and
+  never committed.
+
+  `include/hkmsync.h` is that ABI, and it lands with the engine because it is
+  the authority the bindings are written against: `capi.zig` asserts at TEST
+  time that every `export fn` it declares appears in the header, and reads the
+  header to do it. Until now neither file was tracked, so on a fresh clone the
+  one check that keeps the ABI and its implementation in step could not run.
+
+  `ci/check-test-manifest.sh` now performs the directory walk that catches a
+  source file missing from `src/tests.zig`. That check was a shell snippet in a
+  comment; a file absent from the manifest still compiles and simply stops
+  being tested.
+
+  The scenario drivers under `test/sync-{feature,manual,tutorial}/` run against
+  a real engine. Their `work/` output is not tracked — 79 MB of realms,
+  replicas and reports, rewritten on every run.
+
+- **`--json` for `hkm doctor` and `hkm list`.** `hkm doctor` is the command
+  another program most wants to read — a deploy gate, a provisioning script, a
+  CI job — and box drawing is not an interface. Every line now goes through one
+  writer: human mode prints exactly what it printed before, and `--json` emits
+  the same findings as data.
+
+- **The Zig unit suite runs on each host OS in CI.** The cross-compile job
+  proves the launcher builds for every target; it cannot prove the tests pass,
+  because a cross-compiled test binary does not run on the build host. The sync
+  engine makes that gap matter: it talks to the filesystem and to sockets,
+  which is exactly where Linux and macOS part company.
+
+### Changed
+
+- **The sync SDKs are four repositories of their own**, no longer
+  `tools/sdk/`: `hkm-sync-csharp`, `hkm-sync-js`, `hkm-sync-kotlin` and
+  `hkm-sync-php`. The kernel keeps the engine and the header; the clients ship
+  on their own ecosystems' cadences. The C# binding carries a committed copy of
+  `hkmsync.h` and its CI fails when that copy and the kernel's differ, so the
+  header stays one file with one owner.
+
+- **`hkm ppkg` is v0.4.0.** A `path` repository's `options` were parsed and then
+  dropped, so `symlink`, `relative`, `reference` and `versions` had no effect.
+  All four are read now, and the version a path package receives follows the
+  same four sources Composer uses, including `COMPOSER_ROOT_VERSION` and the
+  branch of the enclosing git working copy. Its `plugin-api-version` tracks
+  Composer 2.11.
+
+- **Zig is pinned to 0.17.1, a release, in place of a dev snapshot.**
+  `tools/.zig-version` named `0.17.0-dev.657+2faf8debf`; a dev snapshot is not
+  fetchable for long and not reproducible at all.
+
+- **A new project gets one PSR-4 root, not two.** The scaffold registered both
+  `App\` and the project's own studly namespace for the same `src/`, so every
+  class had two valid names and no rule said which to use.
+
+- **One copy of the project template.** `tools/src/templates/` duplicated
+  everything under `templates/`, and the two had drifted — 25 of 107 files no
+  longer matched. The copy under `tools/src/` is gone.
+
+- **The documentation site pins Vite 6.** Ten advisories against `vite` and
+  `esbuild` sit in `website/`, the worst of them an RCE through the dev server,
+  and no stable VitePress reaches a patched release: 1.6.4 asks for
+  `vite ^5.4.14` and every fix landed in 6.x. An `overrides` block takes
+  vite 6.4.6 and esbuild 0.25.12. The generated site is unchanged — all 71
+  pages and 163 assets byte-identical once content hashes are normalised.
+
+### Fixed
+
+- **PHP's own `\DomainException` is a 422, not a 500.** The Domain layer may
+  import nothing outside `Domain/`, so PHP's built-in is the only exception a
+  conforming domain layer can throw, and the documentation already promised
+  `DomainException → 422 → info`. The kernel did not keep that promise:
+  `FrameworkException` extends `\RuntimeException` and PHP's extends
+  `\LogicException`, so the two are disjoint and the classifier — which named
+  only the kernel's — let the built-in fall through to `default`, at severity
+  CRITICAL and status 500, with the message replaced by "An internal error
+  occurred" whenever `APP_DEBUG` was off.
+
+  Both consequences were live. Ordinary refusals paged somebody, and a day of
+  them buried the real faults; and the sentence a domain rule exists to say was
+  visible in development and gone in production. It is now named on the same
+  terms as the kernel's own: 422, severity info, message returned under the code
+  `domain_rule`. `ERROR_STATUS_LEGACY=1` restores the 1.17 mapping.
+
+- **187 tests in the sync engine were never compiled, so never run.**
+  `src/sync/root.zig` is the engine's test aggregator and `src/tests.zig`
+  reaches the engine through it, on the stated grounds that the root
+  "references every one of its files". It did not: `blob`, `capi`, `cloud`,
+  `discovery`, `edge`, `notify`, `query` and `seq` were named by no aggregator,
+  and Zig analyses a file only when something references it — so `zig build
+  test` reported a green suite that had never seen them.
+  `ci/check-test-manifest.sh` did not catch it either, because it treats a
+  directory as covered once that directory's `root.zig` is in the manifest, and
+  nothing checked whether the root names its neighbours.
+
+  `capi.zig` is the costly one: its "every exported function in this file is
+  declared in the header" test reads `include/hkmsync.h` and is the only thing
+  holding the C ABI and its implementation together. Removing a declaration
+  from the header now fails it by name, and did nothing before. The engine
+  suite goes from 199 tests to 386; all pass.
+
+- **An unknown flag is refused rather than ignored.** `hkm new`, `ui`,
+  `install`, `module` and `plugins` accepted any flag they did not recognise
+  and carried on, which turns a typo into the opposite of what was asked:
+  `hkm ui clean` deletes generated mirrors, `hkm plugins` runs migrations, and
+  `--dryrun` for `--dry-run` was a real run of the most destructive path. Each
+  command now declares the flags it takes and names the one it rejects.
+
+- **`hkm new .` no longer names the project ".".** The name defaulted to the
+  last path component, and scaffolding into the directory you are standing in
+  is the usual way to call it — so `"name": "."` reached `proj.json`.
+
+- **A leak found at teardown reaches the exit code.** `defer _ = long.deinit()`
+  discarded the allocator's verdict, so the inspector could report unfreed
+  memory and the process still exit 0 — the one case it exists to catch.
+
+- **Documentation that described code the kernel does not have.** Three pages
+  documented absent behaviour, four fenced blocks tagged `php` were not PHP, the
+  `hkm ppkg` page described v0.1.0 and contradicted the tool, and
+  `module.json`'s `documentation` key accepts an array as well as a string.
+
+## [1.22.8] - 2026-12-22
+
+### Fixed
+
+- **`hkm run --swoole` no longer says "OpenSwoole" when it runs Swoole.**
+  `app/swoole/index.php` runs on either extension (and on Windows only Swoole
+  exists), so the start-up lines now say "Swoole". The help text and the `-i`
+  picker say "Swoole / OpenSwoole".
+- **`hkm doctor` names the config file that really pins the userdata dir.**
+  "pinned by" was always `~/.config/hkm/config.env`. It is now the file that
+  was read, which on Windows is `%LOCALAPPDATA%\HKM\config.env`.
+
+## [1.22.7] - 2026-12-22
+
+### Added
+
+- **`app/swoole/index.php` runs on native Windows.** Swoole's Windows build
+  (which the installers add since 1.22.6) has no multi-process
+  `Swoole\Http\Server`: there is no `fork()`. When that class is missing but
+  `Swoole\Coroutine\Http\Server` is there, the entry point now boots the
+  kernel once and serves with the coroutine server instead. It is one process,
+  so `HKM_WORKERS`, `SWOOLE_DISPATCH_MODE`, `SWOOLE_MAX_REQUEST` and
+  `SWOOLE_DAEMONIZE` do not apply. Requests go through the kernel one at a
+  time, as in a single classic worker with coroutines off, unless
+  `SWOOLE_COROUTINE=true`. Both servers share one request handler, so they
+  answer identically. `hkm doctor` on Windows now describes this, instead of
+  sending you to WSL or Docker.
+
+  `Swoole\Coroutine\run()` turns on every runtime hook by default, and on
+  Windows the file hook makes `file_put_contents(..., LOCK_EX)` fail with
+  "Permission denied", which broke the kernel's manifest cache at boot. The
+  coroutine server keeps hooks at `SWOOLE_HOOK_FLAGS` (default 0), as the
+  classic server does; leave `SWOOLE_HOOK_FILE` out of that mask on Windows.
+
+  A project made before 1.22.7 keeps its old `app/swoole/index.php`: copy the
+  new one from the kernel's `templates/app/swoole/index.php` (replacing
+  `{{PROJECT_NAME}}`) to use this.
+
+## [1.22.6] - 2026-12-22
+
+### Added
+
+- **The Windows `.msi` asks who to install for.** After the licence page a new
+  page offers **Just me** (the default: `%LOCALAPPDATA%\Programs\HKM`, the user
+  PATH, no admin rights) or **Everyone on this computer** (`C:\Program
+  Files\HKM`, the machine PATH, a UAC prompt). Those are the two folders `hkm
+  doctor` already called the user and the system install. The package is now
+  dual-purpose (`Scope="perUserOrMachine"`): PATH, `HKM_PHP_BIN` and the setup
+  step (run as LocalSystem for "everyone") follow the choice. Silently, `/qn`
+  is "just me" and `ALLUSERS=1 /qn` is "everyone". An existing per-user
+  install is upgraded in place, as before.
+- **The Windows installers add swoole.** `install-php-check.php --swoole`
+  downloads `php_swoole.dll` built for that exact PHP from PHP's Windows PECL
+  builds, as `--redis` does for redis, and puts the libraries in that zip
+  (`brotlienc.dll`) next to `php.exe`. Swoole builds for native Windows since
+  6.x (OpenSwoole does not), but that build has only the coroutine server, not
+  the multi-process `Swoole\Http\Server` that `app/swoole/index.php` starts:
+  `hkm doctor` now says so, instead of "not on native Windows".
+  `HKM_SKIP_SWOOLE=1` skips the download.
+
+### Changed
+
+- **Windows keeps hkm's config and project registry in `%LOCALAPPDATA%\HKM`.**
+  They were in Linux-style folders in the home folder:
+  `%USERPROFILE%\.config\hkm\config.env` and, after `hkm-config check`,
+  `%USERPROFILE%\.local\share\hkm`. They are now
+  `%LOCALAPPDATA%\HKM\config.env` and `%LOCALAPPDATA%\HKM\data\`, outside the
+  program folder so an uninstall never touches them. The first `hkm` or
+  `hkm-config` run of 1.22.6 moves an existing config there, and moves
+  `projects.json` and `platform.json` with it when the registry was at the old
+  default. An explicit `XDG_CONFIG_HOME` / `XDG_DATA_HOME` still wins. `hkm
+  uninstall` uses the same definitions, so it keeps exactly those folders.
+
+### CI
+
+- The pull-request MSI check installs the `.msi` both ways, "just me" and
+  "everyone", through `.github/scripts/msi-scope-test.ps1`: each checks the
+  folder, PATH, `HKM_PHP_BIN`, `hkm doctor` and every extension (now including
+  swoole), then uninstalls and checks nothing is left.
+
 ## [1.22.5] - 2026-12-22
 
 ### Added

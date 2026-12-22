@@ -42,8 +42,10 @@ DELETE /invoices/{id:num}     → invoice.destroy
 // Generate URLs
 route('invoice.index');             // /invoices
 route('invoice.show', ['id' => 7]); // /invoices/7
+```
 
-// In a form
+```html
+<!-- In a form -->
 <form method="POST" action="{{ route('invoice.store') }}">
 ```
 
@@ -391,7 +393,7 @@ route('org.teams.show', ['org_id' => 5, 'team_id' => 12]);
 ::: danger
 **Don't hardcode paths in links:**
 
-```php
+```html
 ✗ <a href="/posts/{{ post.id }}">View</a>
 ✓ <a href="{{ route('posts.show', ['id' => post.id]) }}">View</a>
 ```

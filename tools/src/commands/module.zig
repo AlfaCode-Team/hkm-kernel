@@ -46,7 +46,28 @@ const Opts = struct {
     dry_run: bool = false,
 };
 
+/// Every flag this command accepts, so a misspelling is refused rather than
+/// ignored. `hkm module delete` removes a package directory from disk and
+/// `--dry-run` is the only thing standing in front of it.
+/// Exactly what `parse` below reads — nothing else. `--init`, `--recursive`,
+/// `--remove-section`, `--no-dev` and `-f` appear elsewhere in this file as
+/// arguments this command EMITS to git and composer; they are not flags it
+/// accepts, so they are not listed here.
+pub const known_flags = [_][]const u8{
+    "--desc",      "--dry-run", "-n",
+    "--help",      "-h",
+    "--namespace", "--no-composer",
+    "--offline",   "--org",
+    "--url",       "--vendor",
+};
+
 pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []const u8) !u8 {
+    if (util.unknownFlag(args[2..], &known_flags)) |bad| {
+        prompt.err(std.fmt.allocPrint(allocator, "unknown option: {s}", .{bad}) catch "unknown option");
+        prompt.hintLine("nothing was changed. `hkm module --help` lists the accepted flags.");
+        return 1;
+    }
+
     var action: Action = .list;
     var saw_action = false;
     var opts: Opts = .{};
@@ -88,7 +109,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         } else if (std.mem.startsWith(u8, a, "--url=")) {
             opts.url = a["--url=".len..];
         } else if (a.len > 0 and a[0] == '-') {
-            // unknown flag — ignore
+            // Unreachable: every flag was checked against known_flags in run().
         } else if (!saw_action and operands.items.len == 0 and actionFromWord(a) != null) {
             action = actionFromWord(a).?;
             saw_action = true;
@@ -648,4 +669,45 @@ fn printHelp() void {
     prompt.item("commits", "git changes are STAGED, never committed — review + commit yourself");
     prompt.item("aliases", "add=create/new/scaffold · remove=delete/del/rm · list=ls");
     prompt.outro("Mirrors the module.sh add/remove flow, git-submodule aware");
+}
+
+const testing = std.testing;
+
+test "a mistyped module flag is refused, not ignored" {
+    // `hkm module delete` deinits the submodule, `git rm -f`s the directory and
+    // strips its .gitmodules section. `--dry-run` is the only thing standing in
+    // front of that, and the old parser ignored any flag it did not recognise —
+    // so `--dryrun` and `--dry_run` both deleted for real.
+    try testing.expectEqualStrings(
+        "--dryrun",
+        util.unknownFlag(&.{ "module", "delete", "http", "--dryrun" }, &known_flags).?,
+    );
+    try testing.expectEqualStrings(
+        "--dry_run",
+        util.unknownFlag(&.{ "module", "delete", "http", "--dry_run" }, &known_flags).?,
+    );
+    try testing.expectEqualStrings(
+        "--no-composor",
+        util.unknownFlag(&.{ "module", "sync", "--no-composor" }, &known_flags).?,
+    );
+}
+
+test "every flag module's own parser reads is accepted" {
+    // The failure this guards is the mirror of the one above: a flag the parser
+    // handles but which is missing from known_flags would now be REFUSED, so a
+    // documented option would stop working. Values, `=` forms and a `--`
+    // terminator must all pass through.
+    const accepted = [_][]const u8{
+        "--desc",      "--dry-run", "-n",
+        "--help",      "-h",
+        "--namespace", "--no-composer",
+        "--offline",   "--org",
+        "--url",       "--vendor",
+    };
+    for (accepted) |flag| {
+        try testing.expect(util.unknownFlag(&.{flag}, &known_flags) == null);
+    }
+    try testing.expect(util.unknownFlag(&.{"--vendor=alfacode-team"}, &known_flags) == null);
+    try testing.expect(util.unknownFlag(&.{ "module", "add", "http", "--url", "git@github.com:x/y.git" }, &known_flags) == null);
+    try testing.expect(util.unknownFlag(&.{ "module", "add", "--", "--odd-name" }, &known_flags) == null);
 }

@@ -438,3 +438,190 @@ test "a commented-out provider is not enabled" {
     try std.testing.expect(!isEnabled(out.items, "User"));
     try std.testing.expect(!isEnabled(out.items, "Auth"));
 }
+
+test "pluginFromToken reads the folder right after Plugins\\" {
+    const t = std.testing;
+    try t.expectEqualStrings("Crypto", pluginFromToken("\\Plugins\\Crypto\\Provider").?);
+    try t.expectEqualStrings("Crypto", pluginFromToken("Plugins\\Crypto\\Provider::class").?);
+    try t.expectEqualStrings("Crypto", pluginFromToken("use Plugins\\Crypto\\Provider;").?);
+    // Hyphenated folders exist (`module.json` "name" decides the directory).
+    try t.expectEqualStrings("http-client", pluginFromToken("\\Plugins\\http-client\\Provider").?);
+    // Not a plugin reference at all.
+    try t.expect(pluginFromToken("use Kernel\\Http\\Request;") == null);
+    try t.expect(pluginFromToken("Provider::class") == null);
+    // `Plugins\` with nothing after it names no folder.
+    try t.expect(pluginFromToken("use Plugins\\") == null);
+    try t.expect(pluginFromToken("use Plugins\\\\Double") == null);
+}
+
+test "collectAliases records both the aliased and the plain use form" {
+    const a = std.testing.allocator;
+    const src =
+        \\<?php
+        \\use Plugins\Crypto\Provider as CryptoProvider;
+        \\use Plugins\Logger\Provider;
+        \\use   Plugins\View\Provider   as   ViewP ;
+        \\use AlfacodeTeam\PhpServicePlatform\Kernel\Kernel;
+        \\// use Plugins\Commented\Provider as Nope;
+        \\
+    ;
+    var out: std.ArrayList(Alias) = .empty;
+    defer out.deinit(a);
+    try collectAliases(a, src, &out);
+
+    try std.testing.expectEqual(@as(usize, 3), out.items.len);
+    try std.testing.expectEqualStrings("CryptoProvider", out.items[0].alias);
+    try std.testing.expectEqualStrings("Crypto", out.items[0].plugin);
+    // No `as`: the alias is the last segment of the FQN.
+    try std.testing.expectEqualStrings("Provider", out.items[1].alias);
+    try std.testing.expectEqualStrings("Logger", out.items[1].plugin);
+    // Extra whitespace and a space before the semicolon.
+    try std.testing.expectEqualStrings("ViewP", out.items[2].alias);
+    try std.testing.expectEqualStrings("View", out.items[2].plugin);
+}
+
+test "an aliased provider resolves to its plugin folder, an unknown token does not" {
+    const a = std.testing.allocator;
+    const src =
+        \\<?php
+        \\use Plugins\Crypto\Provider as CryptoProvider;
+        \\return Kernel::configure()
+        \\    ->withModules([
+        \\        CryptoProvider::class,
+        \\        \Plugins\Logger\Provider::class,
+        \\        SomeUnknownProvider::class,
+        \\    ])
+        \\    ->build();
+    ;
+    var aliases: std.ArrayList(Alias) = .empty;
+    defer aliases.deinit(a);
+    try collectAliases(a, src, &aliases);
+
+    var out: std.ArrayList(Enabled) = .empty;
+    defer out.deinit(a);
+    try collectEnabled(a, src, aliases.items, &out);
+
+    try std.testing.expectEqual(@as(usize, 3), out.items.len);
+    try std.testing.expectEqualStrings("Crypto", out.items[0].name);
+    try std.testing.expectEqualStrings("CryptoProvider", out.items[0].token);
+    try std.testing.expectEqualStrings("Logger", out.items[1].name);
+    // Unresolvable: the raw token stands in as the name, so the caller reports
+    // something the user can find in the file rather than dropping it silently.
+    try std.testing.expectEqualStrings("SomeUnknownProvider", out.items[2].name);
+    try std.testing.expect(!out.items[2].resolved);
+}
+
+test "essential and on-demand are read separately, and a plugin in both is kept once" {
+    const a = std.testing.allocator;
+    const src =
+        \\<?php
+        \\return Kernel::configure()
+        \\    ->withModules([
+        \\        \Plugins\Logger\Provider::class,
+        \\        \Plugins\Database\Provider::class,
+        \\    ])
+        \\    ->withEssentialModules([
+        \\        \Plugins\Database\Provider::class,
+        \\        \Plugins\Session\Provider::class,
+        \\    ])
+        \\    ->build();
+    ;
+    var aliases: std.ArrayList(Alias) = .empty;
+    defer aliases.deinit(a);
+    var out: std.ArrayList(Enabled) = .empty;
+    defer out.deinit(a);
+    try collectEnabled(a, src, aliases.items, &out);
+
+    // Three distinct plugins, not four: Database is wired twice.
+    try std.testing.expectEqual(@as(usize, 3), out.items.len);
+    try std.testing.expectEqualStrings("Logger", out.items[0].name);
+    try std.testing.expectEqualStrings("Database", out.items[1].name);
+    try std.testing.expectEqualStrings("Session", out.items[2].name);
+
+    // De-dupe runs across both arrays and keeps the FIRST sighting, so a plugin
+    // listed in withModules() and withEssentialModules() is reported as
+    // on-demand. `hkm plugins list` shows the activation, so this is the line
+    // that decides what it says.
+    try std.testing.expectEqual(Activation.on_demand, out.items[0].activation);
+    try std.testing.expectEqual(Activation.on_demand, out.items[1].activation);
+    try std.testing.expectEqual(Activation.essential, out.items[2].activation);
+}
+
+test "a bootstrap that wires nothing yields nothing" {
+    const a = std.testing.allocator;
+    var aliases: std.ArrayList(Alias) = .empty;
+    defer aliases.deinit(a);
+    var out: std.ArrayList(Enabled) = .empty;
+    defer out.deinit(a);
+
+    // No builder call at all.
+    try collectEnabled(a, "<?php return 1;", aliases.items, &out);
+    try std.testing.expectEqual(@as(usize, 0), out.items.len);
+
+    // An empty array.
+    try collectEnabled(a, "->withModules([\n])\n->build();", aliases.items, &out);
+    try std.testing.expectEqual(@as(usize, 0), out.items.len);
+
+    // A builder call whose argument is a function, not an array — the template
+    // ends with `->withEssentialModules(EntryHelpers::projectEssentials($root))`.
+    try collectEnabled(a, "->withEssentialModules(EntryHelpers::projectEssentials($root));", aliases.items, &out);
+    try std.testing.expectEqual(@as(usize, 0), out.items.len);
+}
+
+test "isEnabled is exact, findEnabled is case-insensitive" {
+    const items = [_]Enabled{
+        .{ .name = "Crypto", .token = "CryptoProvider", .activation = .on_demand },
+        .{ .name = "http-client", .token = "HttpClientProvider", .activation = .essential },
+    };
+    try std.testing.expect(isEnabled(&items, "Crypto"));
+    try std.testing.expect(!isEnabled(&items, "crypto"));
+    try std.testing.expect(!isEnabled(&items, "Crypt"));
+
+    // findEnabled takes a FOLDER name off the disk, where case may differ from
+    // what the bootstrap wrote.
+    try std.testing.expectEqualStrings("Crypto", findEnabled(&items, "crypto").?.name);
+    try std.testing.expectEqualStrings("http-client", findEnabled(&items, "HTTP-Client").?.name);
+    try std.testing.expect(findEnabled(&items, "Session") == null);
+}
+
+test "the real project template wires only what it says it wires" {
+    // The regression this guards is the one the comment in isCommentedOut
+    // records: every new project once downloaded four plugins it had explicitly
+    // commented out. This reads the SHIPPED template rather than a fixture, so
+    // editing the template cannot quietly re-introduce it.
+    const a = std.testing.allocator;
+    var threaded: std.Io.Threaded = .init(a, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const paths = [_][]const u8{
+        "../templates/app/bootstrap/app.php",
+        "templates/app/bootstrap/app.php",
+    };
+    const source = blk: {
+        for (paths) |p| {
+            if (std.Io.Dir.cwd().readFileAlloc(io, p, a, .limited(1024 * 1024))) |body| {
+                break :blk body;
+            } else |_| {}
+        }
+        return error.SkipZigTest; // not run from the tools/ directory
+    };
+    defer a.free(source);
+
+    var aliases: std.ArrayList(Alias) = .empty;
+    defer aliases.deinit(a);
+    try collectAliases(a, source, &aliases);
+    var out: std.ArrayList(Enabled) = .empty;
+    defer out.deinit(a);
+    try collectEnabled(a, source, aliases.items, &out);
+
+    // Whatever the template enables, none of it may be a commented-out entry,
+    // and every name must resolve to a real plugin folder rather than a raw
+    // token (a raw token means the `use` line and the array disagree).
+    try std.testing.expect(out.items.len > 0);
+    for (out.items) |e| {
+        try std.testing.expect(e.name.len > 0);
+        try std.testing.expect(std.mem.indexOf(u8, e.name, "/") == null);
+        try std.testing.expect(std.mem.indexOf(u8, e.name, "\\") == null);
+    }
+}

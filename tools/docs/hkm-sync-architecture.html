@@ -1,0 +1,1557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hkm sync — Architecture and Integration Guide</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 16mm 16mm; }
+  :root{
+    --ink:#1b1d1e; --muted:#5e6468; --faint:#8b9196; --rule:#d7dbde;
+    --accent:#1f5d7a; --warn:#8a4b00; --good:#2a5d36; --bg-soft:#f5f6f7;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-print-color-adjust:exact; print-color-adjust:exact}
+  body{
+    font:10.5pt/1.5 -apple-system,"Helvetica Neue",Arial,sans-serif;
+    color:var(--ink); margin:0;
+  }
+  h1{font-size:23pt; line-height:1.15; margin:0 0 6pt; letter-spacing:-0.3pt}
+  h2{font-size:14pt; margin:22pt 0 7pt; padding-bottom:3pt; border-bottom:1.2pt solid var(--ink); page-break-after:avoid}
+  h3{font-size:11.5pt; margin:15pt 0 4pt; page-break-after:avoid}
+  h4{font-size:10.5pt; margin:11pt 0 3pt; color:var(--accent); page-break-after:avoid}
+  p{margin:0 0 7pt}
+  ul,ol{margin:0 0 8pt; padding-left:17pt}
+  li{margin:0 0 3pt}
+  code,kbd{font-family:"SF Mono",Menlo,Consolas,monospace; font-size:9pt; background:var(--bg-soft); padding:0.5pt 2.5pt; border-radius:2px}
+  pre{
+    font-family:"SF Mono",Menlo,Consolas,monospace; font-size:8.2pt; line-height:1.42;
+    background:var(--bg-soft); border:0.6pt solid var(--rule); border-left:2.2pt solid var(--accent);
+    padding:7pt 9pt; margin:0 0 9pt; overflow:visible; white-space:pre; page-break-inside:avoid;
+  }
+  pre code{background:none;padding:0;font-size:inherit}
+  table{width:100%; border-collapse:collapse; font-size:9pt; margin:0 0 10pt}
+  tr{page-break-inside:avoid}
+  thead{display:table-header-group}
+  th{text-align:left; border-bottom:1pt solid var(--ink); padding:3.5pt 6pt 3.5pt 0; font-weight:600}
+  td{border-bottom:0.5pt solid var(--rule); padding:3.5pt 6pt 3.5pt 0; vertical-align:top}
+  td code{font-size:8.4pt}
+  .lede{font-size:11.5pt; color:var(--muted); margin:0 0 14pt}
+  .meta{font-size:8.5pt; color:var(--faint); border-top:0.6pt solid var(--rule); padding-top:5pt; margin-bottom:16pt}
+  .note{border-left:2.2pt solid var(--accent); background:#f2f6f8; padding:7pt 10pt; margin:0 0 10pt; font-size:9.5pt; page-break-inside:avoid}
+  .warn{border-left:2.2pt solid var(--warn); background:#fbf6ef; padding:7pt 10pt; margin:0 0 10pt; font-size:9.5pt; page-break-inside:avoid}
+  .good{border-left:2.2pt solid var(--good); background:#f2f7f3; padding:7pt 10pt; margin:0 0 10pt; font-size:9.5pt}
+  .tag{display:inline-block; font-size:7.5pt; letter-spacing:0.4pt; text-transform:uppercase; padding:1pt 4pt; border:0.6pt solid var(--faint); color:var(--muted); border-radius:2px; vertical-align:1.5pt}
+  .tag.fixed{border-color:var(--good); color:var(--good)}
+  .tag.open{border-color:var(--warn); color:var(--warn)}
+  .page-break{page-break-before:always}
+  .toc{columns:2; column-gap:22pt; font-size:9.5pt}
+  .toc a{color:var(--ink); text-decoration:none}
+  .toc ol{padding-left:14pt; margin:0}
+  .sub{color:var(--muted); font-size:9pt}
+  .kv{font-size:9pt}
+  .kv td:first-child{width:34%; color:var(--muted)}
+  figcaption{font-size:8.5pt; color:var(--faint); margin:-5pt 0 11pt}
+  .small{font-size:8.6pt; color:var(--muted)}
+  /* ── figures ───────────────────────────────────────────────────────────
+     The diagrams are INLINE SVG rather than images: the PDF is rendered by
+     headless Chrome from this one file, so an <img> would have to resolve a
+     second path at render time, and a raster image would be unreadable at
+     print resolution. Inline vectors stay sharp and stay with the document. */
+  figure{margin:0 0 12pt; page-break-inside:avoid}
+  figure svg{width:100%; height:auto; display:block}
+  figcaption{font-size:8.5pt; color:var(--faint); margin-top:4pt; padding-top:3pt; border-top:0.5pt solid var(--rule)}
+  .fig{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif}
+  .fig .fh{font-size:10px; font-weight:700; letter-spacing:0.5px; fill:var(--faint); text-transform:uppercase}
+  .fig .ft{font-size:11.5px; fill:var(--ink)}
+  .fig .fs{font-size:9.5px; fill:var(--muted)}
+  .fig .ftc{font-size:11px; fill:var(--ink); text-anchor:middle}
+  .fig .fsc{font-size:9px; fill:var(--muted); text-anchor:middle}
+  .fig .b{font-weight:700}
+  .fig .mono{font-family:"SF Mono",Menlo,Consolas,monospace; font-size:9.5px}
+  .fig .box{fill:#fff; stroke:var(--rule); stroke-width:1}
+  .fig .box.on{stroke:var(--accent); stroke-width:1.4}
+  .fig .box.off{stroke:var(--faint); stroke-dasharray:4 3; fill:#fafbfb}
+  .fig .box.good{stroke:var(--good); stroke-width:1.2; fill:#f7faf8}
+  .fig .box.grp{fill:#eef4f7; stroke:var(--accent)}
+  .fig .box.prj{fill:#f4f8fa; stroke:var(--accent); stroke-width:0.9}
+  .fig .box.room{fill:#fff; stroke:var(--accent); stroke-width:0.9}
+  .fig .box.bad{fill:#fbf6ef; stroke:var(--warn); stroke-dasharray:4 3}
+  .fig .realm{fill:#fbfcfc; stroke:var(--ink); stroke-width:1.3}
+  .fig .inner{fill:#fff; stroke:var(--rule); stroke-width:0.9}
+  .fig .port{fill:#eef4f7; stroke:var(--accent); stroke-width:1}
+  .fig .chip{fill:var(--bg-soft); stroke:var(--rule); stroke-width:0.7}
+  .fig .log{fill:#eef4f7; stroke:var(--accent); stroke-width:1}
+  .fig .seg line{stroke:var(--accent); stroke-width:0.7; opacity:0.55}
+  .fig .tick{stroke:var(--faint); stroke-width:1}
+  .fig .tick.good{stroke:var(--good); stroke-width:1.6}
+  .fig .good{fill:var(--good)}
+  .fig .note-box{fill:#f2f6f8; stroke:var(--accent); stroke-width:0.8}
+  .fig .warn-box{fill:#fbf6ef; stroke:var(--warn); stroke-width:0.8}
+  .fig .rule-box{fill:var(--bg-soft); stroke:var(--ink); stroke-width:0.9}
+  .fig .wire{fill:none; stroke:var(--accent); stroke-width:1.3}
+  .fig .wire.off{stroke:var(--faint); stroke-dasharray:5 3}
+  .fig .wire.good{stroke:var(--good); stroke-width:1.2}
+  .fig .wire.back{stroke:var(--muted); stroke-width:1; stroke-dasharray:4 2.5}
+  .fig .tree{fill:none; stroke:var(--faint); stroke-width:1}
+  .fig .life{stroke:var(--rule); stroke-width:1; stroke-dasharray:3 3}
+  .fig .flab{font-size:10px; font-weight:700; fill:var(--accent)}
+  .fig .flab.off{fill:var(--faint)}
+  .fig .phase{stroke-width:0.9}
+  .fig .phase.http{fill:#f2f6f8; stroke:var(--accent)}
+  .fig .phase.ws{fill:#eef4f7; stroke:var(--accent); stroke-width:1.3}
+</style>
+</head>
+<body>
+
+<h1>hkm sync</h1>
+<p class="lede">Architecture, integration and reliability engineering for the device-synchronisation engine built into the AlfacodeTeam PhpServicePlatform launcher.</p>
+<p class="meta">
+  <strong>Scope</strong> — <code>tools/src/sync/</code> (16 modules, ~13,500 lines of Zig) and <code>tools/src/commands/sync.zig</code>.
+  <strong>Audience</strong> — engineers integrating the engine over HTTP, WebSocket or a socket, and operators running it.
+  <strong>Companions</strong> — <code>tools/docs/hkm-sync.md</code> (engine reference), <code>tools/docs/hkm-sync-production-rules.md</code> (rules and precautions), <code>tools/docs/hkm-sync-engineering-notes.md</code> (findings backlog).
+</p>
+
+<h2>Contents</h2>
+<div class="toc">
+<ol>
+  <li>What the engine is, in one page</li>
+  <li>Module architecture and dependency direction</li>
+  <li>The data model: realm to field</li>
+  <li>Merge semantics — why nothing is lost</li>
+  <li>Storage architecture and crash behaviour</li>
+  <li>Process, concurrency and memory model</li>
+  <li>The wire protocol, message by message</li>
+  <li>Transports: one port, three protocols</li>
+  <li>Using it — CLI, browser, PHP kernel, embedded</li>
+  <li>Reliability with HTTP and WebSocket in front</li>
+  <li>Rooms, projects, groups — and who may reach them</li>
+  <li>Durable streams — consumer groups</li>
+  <li>Scaling, supervision and observability</li>
+  <li>Performance characteristics and ceilings</li>
+  <li>Findings from this review, and the backlog</li>
+</ol>
+</div>
+
+<h2>1. What the engine is, in one page</h2>
+
+<p><code>hkm sync</code> is an offline-first, multi-writer data store that replicates between devices and keeps a <strong>lossless history</strong>. It occupies the same place in a system as Firebase/Firestore offline sync or MongoDB Atlas Device Sync, with one structural difference: <em>a merge decides what the current value is, and the log keeps every write that lost</em>.</p>
+
+<table>
+  <tr><th>Question</th><th>Firestore / Atlas Device Sync</th><th>hkm sync</th></tr>
+  <tr><td>Two devices each add <code>+1</code> offline</td><td>Last writer wins — the result is <code>+1</code></td><td><strong><code>+2</code></strong> — <code>inc</code> is a commutative delta</td></tr>
+  <tr><td>A write that lost a conflict</td><td>Discarded; unrecoverable</td><td>Still in the log, with its clock and author</td></tr>
+  <tr><td>Has the local history been edited?</td><td>Not an answerable question</td><td><code>hkm sync verify</code> — CRC per record plus a hash chain</td></tr>
+  <tr><td>Where the data lives</td><td>The vendor's account</td><td>A directory you can read, copy and diff</td></tr>
+  <tr><td>Server-side queries, indexes</td><td>Yes</td><td>No — key lookups and folds only</td></tr>
+  <tr><td>Push to a sleeping phone</td><td>Yes (FCM/APNs)</td><td>No — the device polls or holds a long poll</td></tr>
+</table>
+
+<p>The engine is six things stacked, and each is useful on its own:</p>
+<ol>
+  <li>an <strong>append-only op log</strong> that is crash-safe and tamper-evident;</li>
+  <li>a set of <strong>merge rules</strong> (CRDT-shaped) that are order-independent by construction;</li>
+  <li>a <strong>line protocol</strong> small enough to re-implement on a device in an afternoon;</li>
+  <li>a <strong>server</strong> and a <strong>client</strong> that move ops between logs and acknowledge what arrived, over <strong>three transports on one port</strong> — a line, a WebSocket and an HTTP bridge (§8);</li>
+  <li>a <strong>directory</strong> of groups, projects and rooms, which is itself data in the log, so it works offline and merges like everything else (§11);</li>
+  <li><strong>durable streams</strong> — named consumer groups whose committed offsets are a floor under compaction, so a pipeline that was down for a day finds its backlog still there (§12).</li>
+</ol>
+
+<div class="note"><strong>The one-sentence design rule.</strong> Ordering is decided by a hybrid logical clock, identity by <code>(device, dev_seq)</code>, and delivery by a per-peer cursor — so the transport is allowed to duplicate, reorder, truncate or vanish, and the result is the same.</div>
+
+<figure class="page-break">
+<svg viewBox="0 0 960 660" xmlns="http://www.w3.org/2000/svg" class="fig" role="img"
+     aria-label="Devices, some online and some offline, synchronising with one hkm sync process, and the durable readers behind it">
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f5d7a"/>
+    </marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b9196"/>
+    </marker>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2a5d36"/>
+    </marker>
+  </defs>
+
+  <!-- ─────────── column headings ─────────── -->
+  <text x="8" y="16" class="fh">DEVICES — each one a full replica</text>
+  <text x="330" y="16" class="fh">THE REALM — one process, one port</text>
+  <text x="742" y="16" class="fh">DURABLE READERS</text>
+
+  <!-- ─────────── online devices ─────────── -->
+  <g>
+    <rect x="8" y="34" width="196" height="46" rx="5" class="box on"/>
+    <circle cx="22" cy="50" r="4" class="dot-on"/>
+    <text x="33" y="53" class="ft">Phone — nurse</text>
+    <text x="16" y="70" class="fs">live · 1 WebSocket · in triage</text>
+
+    <rect x="8" y="90" width="196" height="46" rx="5" class="box on"/>
+    <circle cx="22" cy="106" r="4" class="dot-on"/>
+    <text x="33" y="109" class="ft">Tablet — triage desk</text>
+    <text x="16" y="126" class="fs">live · 1 WebSocket · in triage</text>
+
+    <rect x="8" y="146" width="196" height="46" rx="5" class="box on"/>
+    <circle cx="22" cy="162" r="4" class="dot-on"/>
+    <text x="33" y="165" class="ft">Browser — ward dashboard</text>
+    <text x="16" y="182" class="fs">live · wss:// · Origin allow-listed</text>
+  </g>
+
+  <!-- ─────────── offline devices ─────────── -->
+  <g>
+    <rect x="8" y="216" width="196" height="54" rx="5" class="box off"/>
+    <circle cx="22" cy="234" r="4" class="dot-off"/>
+    <text x="33" y="237" class="ft">Phone — field clinic</text>
+    <text x="16" y="253" class="fs">OFFLINE · 12 ops in its own log</text>
+    <text x="16" y="265" class="fs">writing anyway — nothing waits on a network</text>
+
+    <rect x="8" y="280" width="196" height="54" rx="5" class="box off"/>
+    <circle cx="22" cy="298" r="4" class="dot-off"/>
+    <text x="33" y="301" class="ft">Laptop — auditor</text>
+    <text x="16" y="317" class="fs">OFFLINE 6 days · cursor 903</text>
+    <text x="16" y="329" class="fs">its ack still pins the prune horizon</text>
+  </g>
+
+  <!-- ─────────── arrows in ─────────── -->
+  <path d="M204,57 C250,57 268,92 300,92" class="wire on" marker-end="url(#a1)"/>
+  <path d="M204,113 C250,113 268,100 300,100" class="wire on" marker-end="url(#a1)"/>
+  <path d="M204,169 C250,169 268,110 300,110" class="wire on" marker-end="url(#a1)"/>
+
+  <path d="M204,243 C250,243 268,175 300,175" class="wire off" marker-end="url(#a2)"/>
+  <path d="M204,307 C252,307 268,185 300,185" class="wire off" marker-end="url(#a2)"/>
+
+  <!-- ─────────── legend, under the devices where there is room ─────────── -->
+  <rect x="8" y="352" width="272" height="132" rx="5" class="inner"/>
+  <text x="20" y="372" class="ft b">The two wires above</text>
+
+  <line x1="20" y1="392" x2="56" y2="392" class="wire on" marker-end="url(#a1)"/>
+  <text x="68" y="390" class="flab on">WebSocket — the live channel</text>
+  <text x="68" y="403" class="fs">one frame per message, held open</text>
+
+  <line x1="20" y1="428" x2="56" y2="428" class="wire off" marker-end="url(#a2)"/>
+  <text x="68" y="426" class="flab off">on return: POST /sync — HTTP</text>
+  <text x="68" y="439" class="fs">bounded, paged, resumable per page</text>
+
+  <line x1="20" y1="464" x2="56" y2="464" class="wire good" marker-end="url(#a3)"/>
+  <text x="68" y="462" class="flab">a durable reader's own pace</text>
+  <text x="68" y="475" class="fs">its committed offset holds the log open</text>
+
+  <!-- ─────────── the realm ─────────── -->
+  <rect x="300" y="30" width="412" height="470" rx="7" class="realm"/>
+  <text x="314" y="50" class="ft b">hkm sync serve — port 9777</text>
+  <text x="314" y="65" class="fs">one realm directory on disk · one writer, enforced by a lock file</text>
+
+  <!-- transport strip -->
+  <rect x="314" y="78" width="124" height="34" rx="4" class="port"/>
+  <text x="376" y="94" class="ftc b">websocket</text>
+  <text x="376" y="106" class="fsc">live, framed</text>
+
+  <rect x="446" y="78" width="124" height="34" rx="4" class="port"/>
+  <text x="508" y="94" class="ftc b">http</text>
+  <text x="508" y="106" class="fsc">POST /sync · /healthz</text>
+
+  <rect x="578" y="78" width="120" height="34" rx="4" class="port"/>
+  <text x="638" y="94" class="ftc b">line</text>
+  <text x="638" y="106" class="fsc">unix socket, peers</text>
+
+  <text x="314" y="128" class="fs">the first byte decides: <tspan class="mono">{</tspan> is a line · <tspan class="mono">Upgrade: websocket</tspan> is a handshake · anything else is HTTP</text>
+
+  <!-- directory -->
+  <rect x="314" y="142" width="384" height="96" rx="5" class="inner"/>
+  <text x="326" y="160" class="ft b">The directory — groups, projects, rooms, members</text>
+  <text x="326" y="175" class="fs">ordinary CRDT documents in this same log, not a side table</text>
+  <rect x="326" y="184" width="84" height="20" rx="3" class="chip"/><text x="368" y="198" class="ftc mono">_group</text>
+  <rect x="416" y="184" width="88" height="20" rx="3" class="chip"/><text x="460" y="198" class="ftc mono">_project</text>
+  <rect x="510" y="184" width="80" height="20" rx="3" class="chip"/><text x="550" y="198" class="ftc mono">_room</text>
+  <rect x="596" y="184" width="90" height="20" rx="3" class="chip"/><text x="641" y="198" class="ftc mono">_member</text>
+  <text x="326" y="222" class="fs">so a room can be created offline, two admins adding members both keep theirs,</text>
+  <text x="326" y="233" class="fs">and who granted what is still in the history after the access is gone</text>
+
+  <!-- the log -->
+  <rect x="314" y="250" width="384" height="140" rx="5" class="inner"/>
+  <text x="326" y="268" class="ft b">The append-only log — the only copy of anything</text>
+  <text x="326" y="283" class="fs">64-byte fixed header · CRC32 per record · Wyhash chain across records</text>
+
+  <rect x="326" y="294" width="360" height="26" rx="3" class="log"/>
+  <g class="seg">
+    <line x1="386" y1="294" x2="386" y2="320"/>
+    <line x1="446" y1="294" x2="446" y2="320"/>
+    <line x1="506" y1="294" x2="506" y2="320"/>
+    <line x1="566" y1="294" x2="566" y2="320"/>
+    <line x1="626" y1="294" x2="626" y2="320"/>
+  </g>
+  <text x="330" y="312" class="fs mono">0</text>
+  <text x="664" y="312" class="fs mono">37</text>
+
+  <line x1="566" y1="320" x2="566" y2="338" class="tick good"/>
+  <text x="566" y="350" class="fsc good">horizon 31</text>
+  <text x="566" y="362" class="fsc">nothing below this is reclaimed</text>
+
+  <line x1="686" y1="320" x2="686" y2="338" class="tick"/>
+  <text x="664" y="350" class="fsc">cursor 37</text>
+
+  <text x="326" y="382" class="fs">state is the FOLD of the ops — a losing write is still stored, and still answerable</text>
+
+  <!-- presence -->
+  <rect x="314" y="402" width="384" height="84" rx="5" class="inner"/>
+  <text x="326" y="420" class="ft b">Presence — the one thing not in the log</text>
+  <text x="326" y="435" class="fs">who is connected, on which transport, in which rooms — true only while a socket is</text>
+  <text x="326" y="446" class="fs">open, so writing it to a permanent history would make the history mostly noise</text>
+  <text x="326" y="464" class="fs mono">who → 4 devices · 3 ws · 1 line · acme.clinic.triage</text>
+  <text x="326" y="478" class="fs">a client reads this to decide whether a room is busy enough to hold a socket for</text>
+
+  <!-- ─────────── durable readers ─────────── -->
+  <path d="M712,180 C726,180 730,66 744,66" class="wire good" marker-end="url(#a3)"/>
+  <path d="M712,200 C726,200 730,132 744,132" class="wire good" marker-end="url(#a3)"/>
+  <path d="M712,220 C726,220 730,210 744,210" class="wire good" marker-end="url(#a3)"/>
+
+  <rect x="744" y="40" width="208" height="54" rx="5" class="box good"/>
+  <text x="754" y="58" class="ft">consumer group <tspan class="mono">billing</tspan></text>
+  <text x="754" y="74" class="fs">committed 31 · 6 behind</text>
+  <text x="754" y="86" class="fs">its offset is the horizon above</text>
+
+  <rect x="744" y="106" width="208" height="54" rx="5" class="box good"/>
+  <text x="754" y="124" class="ft">consumer group <tspan class="mono">search</tspan></text>
+  <text x="754" y="140" class="fs">committed 37 · caught up</text>
+  <text x="754" y="152" class="fs">at-least-once; op ids make it exactly-once</text>
+
+  <rect x="744" y="184" width="208" height="62" rx="5" class="box good"/>
+  <text x="754" y="202" class="ft">mirror — a second machine</text>
+  <text x="754" y="218" class="fs mono">hkm sync watch --follow</text>
+  <text x="754" y="232" class="fs">a whole second durable log:</text>
+  <text x="754" y="243" class="fs">the only answer to "the disk died"</text>
+
+  <rect x="744" y="262" width="208" height="88" rx="5" class="note-box"/>
+  <text x="754" y="280" class="ft b">Why nothing is lost</text>
+  <text x="754" y="295" class="fs">A reader that stores its offset</text>
+  <text x="754" y="306" class="fs">elsewhere has an offset the log</text>
+  <text x="754" y="317" class="fs">knows nothing about — so compaction</text>
+  <text x="754" y="328" class="fs">reclaims what it never read. The</text>
+  <text x="754" y="339" class="fs">floor lives INSIDE the realm.</text>
+
+  <!-- ─────────── the rule ─────────── -->
+  <rect x="8" y="520" width="944" height="124" rx="6" class="rule-box"/>
+  <text x="22" y="542" class="ft b">The transport rule, said once</text>
+  <text x="22" y="562" class="fs"><tspan class="b">Reconciling</tspan> is bounded, resumable work: offer what I wrote, page through what I missed. Every page is a request with an answer, so a dropped</text>
+  <text x="22" y="576" class="fs">link costs one page — not the whole catch-up. A phone moving between cells during a week's backlog <tspan class="b">will</tspan> drop the link. That is HTTP.</text>
+  <text x="22" y="596" class="fs"><tspan class="b">Staying live</tspan> is unbounded, latency-sensitive and mostly silence. A request/response transport serves that badly; a socket serves it perfectly,</text>
+  <text x="22" y="610" class="fs">and a WebSocket is the only live channel that reaches a browser and crosses a proxy. That is the WebSocket.</text>
+  <text x="22" y="632" class="fs">Both phases speak the <tspan class="b">same protocol</tspan> and move the <tspan class="b">same cursors</tspan>, so neither is load-bearing for correctness — only for how fast and how reliably bytes arrive.</text>
+</svg>
+<figcaption><strong>Figure 1 — the whole picture.</strong> Five devices, three of them live and two of them offline and still writing; one process serving three transports on one port; the directory and the log inside it; and behind it the readers whose committed offsets are what stop the log being reclaimed out from under them.</figcaption>
+</figure>
+
+<h2>2. Module architecture and dependency direction</h2>
+
+<pre>
+                       ┌──────────────────────────────────────────┐
+  CLI surface          │  commands/sync.zig   (31 verbs, flags)   │
+                       └───────────────────┬──────────────────────┘
+                                           │
+                       ┌───────────────────▼──────────────────────┐
+  Transport            │  server.zig            client.zig        │
+  (bytes <-> messages) │  ├ listeners, Conn FSM  ├ connect/hello  │
+                       │  ├ mode: line/ws/http   ├ push/pull/ack  │
+                       │  ├ long poll, ceilings  ├ syncOnce()     │
+                       │  ├ presence, 3 gates    └ syncAndFollow  │
+                       │  └ token, anon probe       (http → ws)   │
+                       └──────┬───────────┬───────────┬───────────┘
+                              │           │           │
+                   ┌──────────▼───┐ ┌─────▼──────┐ ┌──▼────────────┐
+  Framing          │  ws.zig      │ │  http.zig  │ │  proto.zig    │
+                   │  RFC 6455,   │ │  HTTP/1.1  │ │  JSON ⇄       │
+                   │  both halves │ │ req + resp │ │  messages     │
+                   └──────────┬───┘ └─────┬──────┘ └──┬────────────┘
+                              └───────────┴───────────┘
+                                          │
+                       ┌──────────────────▼───────────────────────┐
+  Realm                │  store.zig              directory.zig    │
+  (state + policy)     │  realm.json · devices · peers · consumers│
+                       │  write / applyRemote / document / ack    │
+                       │  pruneHorizon / compact (self-checking)  │
+                       │  consumer groups  │  groups/projects/    │
+                       │  (durable offsets)│  rooms/members as    │
+                       │                   │  CRDT documents      │
+                       └────────┬───────────────────────┬─────────┘
+                                │                       │
+                       ┌────────▼─────────┐   ┌─────────▼────────┐
+  Durability           │  log.zig         │   │  crdt.zig        │  Merge
+                       │  frame, CRC,     │   │  fold(), render  │
+                       │  chain, recover  │   │  LWW/counter/set │
+                       │  deep filters    │   │                  │
+                       └────────┬─────────┘   └─────────┬────────┘
+                                └───────────┬───────────┘
+                                            │
+                       ┌────────────────────▼─────────────────────┐
+  Values               │  op.zig  value.zig  hlc.zig  ids.zig     │
+                       │  scope.zig — group.project.room grammar  │
+                       │  64-byte header · typed values · HLC     │
+                       └──────────────────────────────────────────┘
+</pre>
+<figcaption>Dependencies point downward only. Nothing below <code>store.zig</code> knows a network exists; nothing above <code>log.zig</code> knows a file exists.</figcaption>
+
+<table>
+  <tr><th>Module</th><th>Lines</th><th>Owns</th><th>Knows nothing about</th></tr>
+  <tr><td><code>ids.zig</code></td><td>184</td><td>Device ids, name/path validation</td><td>everything else</td></tr>
+  <tr><td><code>hlc.zig</code></td><td>228</td><td>Hybrid logical clock, drift ceiling</td><td>ops, files, sockets</td></tr>
+  <tr><td><code>scope.zig</code></td><td>246</td><td>The <code>group.project.room</code> grammar; <code>covers()</code> on segment boundaries</td><td>ops, storage, sockets</td></tr>
+  <tr><td><code>tls.zig</code></td><td>338</td><td>The client half of TLS: handshake, verification mode, pinned session</td><td>the sync protocol</td></tr>
+  <tr><td><code>vault.zig</code></td><td>438</td><td>Keys and sealed bytes: XChaCha20-Poly1305, Argon2id, key files, key check values</td><td>the log's framing, the protocol</td></tr>
+  <tr><td><code>http.zig</code></td><td>374</td><td>HTTP/1.1 request and response parsing, response writing, CORS</td><td>the sync protocol</td></tr>
+  <tr><td><code>value.zig</code></td><td>397</td><td>Typed values, JSON escaping, canonical objects</td><td>ops</td></tr>
+  <tr><td><code>directory.zig</code></td><td>449</td><td>Groups, projects, rooms and members as CRDT documents</td><td>sockets, framing</td></tr>
+  <tr><td><code>op.zig</code></td><td>456</td><td>Op shape, encode/decode, validation, merge order</td><td>storage, transport</td></tr>
+  <tr><td><code>ws.zig</code></td><td>517</td><td>RFC 6455 handshake, frames, masking — server <em>and</em> client half</td><td>the sync protocol</td></tr>
+  <tr><td><code>creds.zig</code></td><td>773</td><td>Per-device credentials: issue, rotate, renew, revoke, verify, expiry; never in the oplog</td><td>sockets, framing, merge rules</td></tr>
+  <tr><td><code>crdt.zig</code></td><td>643</td><td>Field registers, counters, sets; fold and render</td><td>storage, transport</td></tr>
+  <tr><td><code>log.zig</code></td><td>1,538</td><td>Framing, CRC, hash chain, recovery, cursors, deep filters, and the sealed-at-rest file format</td><td>merge rules, network</td></tr>
+  <tr><td><code>proto.zig</code></td><td>926</td><td>Message grammar in both directions</td><td>sockets, storage</td></tr>
+  <tr><td><code>client.zig</code></td><td>1,407</td><td>Endpoints and URL schemes, request/reply, <code>syncOnce</code>, <code>syncAndFollow</code>, three transports, TLS</td><td>framing details</td></tr>
+  <tr><td><code>store.zig</code></td><td>2,522</td><td>Realm, devices, peers, consumer groups, prune horizon, compaction, rekey</td><td>sockets, framing</td></tr>
+  <tr><td><code>server.zig</code></td><td>3,745</td><td>Listeners and bind guards, connection FSM, transport mode, long poll, presence, the six gates</td><td>merge rules</td></tr>
+</table>
+
+<p class="small">Line counts are the files as reviewed, including their in-file test suites. The engine's own suite is <strong>187 tests</strong> (<code>zig test src/sync/root.zig</code>, and part of <code>zig build test</code>); <code>sync/root.zig</code> is the module aggregator that forces every file to be analysed — a module added to the file list but not to its <code>test</code> block contributes <em>no tests at all</em>, which is a trap this document's own author fell into while adding <code>tls.zig</code>. A second trap of the same family turned up while adding encryption: <code>zig test</code> analyses only what a test <em>reaches</em>, so <code>cmdCred</code> and <code>cmdBackup</code> had never been compiled at all and held a real type error between them, found the moment an actual executable was linked. "It type-checks" means less than it sounds like.</p>
+
+<h2>3. The data model: realm to field</h2>
+
+<pre>
+realm                     one synchronising data set — one process, one directory,
+ │                        one 64-bit realm id that gates every handshake
+ ├── partition "clinic-a" part of a document's IDENTITY; filtered SERVER-side;
+ │                        an authorisation boundary only with a partition token
+ │    └── collection "patients"
+ │         └── document "p1"
+ │              ├── field  name              register  (last-write-wins)
+ │              ├── field  vitals.bp.systolic register  (nested path)
+ │              ├── field  visits            counter   (commutative delta)
+ │              └── field  allergies         set       (add/remove, newest op wins)
+ └── partition "clinic-b"   …
+
+op = the only thing that is ever written, replicated or stored
+ ├── device    64-bit id, minted on the device, never reused
+ ├── dev_seq   that device's monotonic counter      ─┐ together: the OP ID
+ ├── hlc       {wall_ms, counter} hybrid logical clock│ (idempotence key)
+ ├── kind      set | del | inc | sadd | srem | docdel ┘
+ ├── partition / collection / doc / path
+ ├── value     null | bool | int | float | string | bytes | json
+ └── seq       the LOCAL log position, assigned by the receiver, never the sender
+</pre>
+
+<table class="kv">
+  <tr><td>Op identity</td><td><code>(device, dev_seq)</code>. A replica that already holds that pair ignores the op and reports success — this is the whole of the exactly-once story.</td></tr>
+  <tr><td>Op order</td><td><code>HLC</code>, then device id, then <code>dev_seq</code>. A total order that every replica computes identically from the same set of ops.</td></tr>
+  <tr><td>Delivery position</td><td><code>seq</code> — local to each log. Cursors are per peer, which is why two replicas never need to agree on numbering.</td></tr>
+  <tr><td>Partition</td><td>A string on every op, and the first component of a document's identity: <code>(partition, collection, doc)</code>. The same collection and document id in two partitions are two <em>different</em> documents and never fold into each other. A filtered pull never <em>sends</em> another partition's ops.</td></tr>
+  <tr><td>Partition as a <em>permission</em></td><td>Filtering and identity are correctness properties — neither stops a device simply <em>asking</em> for another partition, because the client chooses the partition it names. <code>--partition-token &lt;partition&gt;:&lt;secret&gt;</code> is the boundary: a connection that authenticates with one may pull, read and push only inside that partition, and a push is refused whole if any op in it falls outside. The realm-wide <code>--token</code> still grants everything.</td></tr>
+</table>
+
+<h2>4. Merge semantics — why nothing is lost</h2>
+
+<table>
+  <tr><th>Kind</th><th>State it drives</th><th>Merge rule</th><th>Concurrent writes</th></tr>
+  <tr><td><code>set</code></td><td>register</td><td>Highest <code>(hlc, device, dev_seq)</code> wins</td><td>Winner is shown; loser stays in the log with its author and clock</td></tr>
+  <tr><td><code>inc</code></td><td>counter</td><td>Sum of every delta ever applied</td><td><strong>Both applied.</strong> Integer adds saturate; one float delta promotes the counter</td></tr>
+  <tr><td><code>sadd</code> / <code>srem</code></td><td>set</td><td>Per-member last-write-wins, ties favour the add</td><td>Union; a spurious member is visible and fixable, a dropped one is not</td></tr>
+  <tr><td><code>del</code></td><td>field tombstone</td><td>Ordered like any write</td><td>A later write <strong>resurrects</strong> the field — deleted is not terminal</td></tr>
+  <tr><td><code>docdel</code></td><td>document tombstone</td><td>Hides the document from the rendered view</td><td>Any later field write brings the document back with only those fields</td></tr>
+</table>
+
+<p>Folding is deliberately <strong>stateless and total</strong>: <code>crdt.fold()</code> takes the ops for one document, sorts them into merge order and replays them. There is no incremental state to corrupt, no checkpoint to disagree with, and no path by which two replicas holding the same ops render different documents. The suite proves the property rather than asserting an example: the same history is folded forwards, reversed, and in 32 seeded shuffles, and all 34 renderings must be byte-identical.</p>
+
+<div class="note"><strong>The engineering consequence for your schema.</strong> Mergeability is a property of how you <em>model</em> data, not of the engine. Three rules carry most of it: write <em>field paths</em> rather than whole JSON blobs; make anything counted an <code>inc</code> rather than a read-modify-write <code>set</code>; never store a value one replica could derive differently from another. The full list is <code>hkm-sync-production-rules.md</code> §3.</div>
+
+<h2>5. Storage architecture and crash behaviour</h2>
+
+<pre>
+var/sync/&lt;realm&gt;/
+├── realm.json     name, realm id, THIS device's id, created_ms          (atomic rewrite)
+├── oplog.hkml     the append-only log — the only copy of the writes     (append + fsync)
+├── devices.json   per device: acked cursor, ops, last seen, forgotten   (atomic rewrite)
+├── peers.json     per peer: pushed / pulled cursors — an optimisation   (atomic rewrite)
+├── consumers.json per named reader: committed offset                    (atomic rewrite)
+└── creds.json     per device credential: SHA-256, scope, expiry, flags  (atomic rewrite)
+
+oplog.hkml
+┌──────────────────────────── 32-byte file header ────────────────────────────┐
+│ "HKMSYNCL" │ version │ reserved                                            │
+└─────────────────────────────────────────────────────────────────────────────┘
+┌─ record ───────────────────────────────────────────────────────────────────┐
+│ u32 payload_len │ u32 crc32(payload) │ u64 chain │ payload (64-byte header │
+│                 │                    │           │  + partition/coll/doc/  │
+│                 │                    │           │  path/value bytes)      │
+└────────────────────────────────────────────────────────────────────────────┘
+          chain(n) = Wyhash(chain(n-1), payload(n))      chain(0) = 0
+
+oplog.hkml, ENCRYPTED AT REST  (hkm sync key set)
+┌──────────────────────────── 64-byte file header ────────────────────────────┐
+│ "HKMSYNCE" │ ver │ cipher │ kdf │ lanes │ t │ m_kib │ salt(16) │ check(16)  │
+└─────────────────────────────────────────────────────────────────────────────┘
+┌─ record ───────────────────────────────────────────────────────────────────┐
+│ u32 sealed_len │ nonce(24) │ ciphertext( record header + payload ) │ tag(16)│
+│   CLEARTEXT    │           │   the crc and the chain are IN HERE   │        │
+└────────────────────────────────────────────────────────────────────────────┘
+       aad = u64 offset ‖ u32 sealed_len ‖ salt        +44 bytes per record
+</pre>
+
+<h4>Encryption at rest: a second file format, not a second data structure</h4>
+<p>With a key set, the magic becomes <code>HKMSYNCE</code> and each record is sealed with XChaCha20-Poly1305. The record header goes <em>inside</em> the ciphertext along with the payload, so the CRC and the chain value are not legible: a 32-bit checksum of a known plaintext is a way to confirm a guess about what a record says. Only the length stays in the clear, because nothing can find the next record without it.</p>
+
+<p><strong>In memory the image is identical either way.</strong> <code>bytes</code> always holds the cleartext header and cleartext records, so the sequence index, the binary search by cursor, <code>opAt</code>, the hash chain, <code>verify</code> and compaction are the same code on an encrypted realm as on a plain one. Exactly two seams know about the key: the write path seals on the way to the file, and the open path unseals on the way back. The file is decrypted <em>in place</em> into that image, compacting as it goes — the image is always shorter, so the write cursor starts 32 bytes behind the read cursor and falls a further 44 bytes behind per record, and can never overtake it. The alternative, a raw copy alongside the image, would want a gigabyte resident to open a log at the 512 MiB ceiling.</p>
+
+<table>
+  <tr><th>Decision</th><th>Why</th></tr>
+  <tr><td><strong>XChaCha20-Poly1305</strong></td><td>Its nonce is 24 bytes, which is the property this log actually needs: a nonce may be drawn at random per record with no birthday-bound bookkeeping. Deriving one from the record's offset looked tidier and is a trap here — the torn-tail repair truncates the file, so the <em>next</em> append lands at an offset a discarded record already used. Same key, same nonce, different plaintext is the one mistake that breaks a stream cipher outright</td></tr>
+  <tr><td><strong>A key check value in the header</strong></td><td>Without one, the wrong key and a corrupt file arrive identically: a failed tag on record one. With one, <code>open</code> says "wrong key" before reading a single record — and a tag failure <em>after</em> a correct key check means what it should mean, that the file was edited. HMAC rather than "encrypt a known string", so the value is not a ciphertext to attack with a chosen plaintext</td></tr>
+  <tr><td><strong>Offset and length in the associated data</strong></td><td>The chain binds a record to its predecessor; this binds it to a position in one particular file. A record cannot be slid along the file, nor lifted into another realm's log that happens to share a key — the salt is in the AAD too</td></tr>
+  <tr><td><strong>Argon2id cost in the file</strong></td><td>A passphrase-derived key records its iterations, memory and lanes beside the salt, so the defaults can be raised later without orphaning every realm written under the old ones</td></tr>
+  <tr><td><strong>A mismatch is an error both ways</strong></td><td><code>KeyRequired</code> for an encrypted file opened without a secret; <code>NotEncrypted</code> for a cleartext file opened <em>with</em> one. The second is the one that matters: a caller passing a key believes its writes are being encrypted, and appending cleartext to a cleartext log would make a liar of it with nothing to show it</td></tr>
+  <tr><td><strong>The ceiling counts disk bytes</strong></td><td>An encrypted record costs 44 bytes more than its cleartext form — measured on small ops, 200 single-field writes were 18,724 bytes cleartext and 27,556 sealed, <strong>+47%</strong>, so an encrypted realm of small ops reaches the 512&nbsp;MiB ceiling about a third sooner; wall-clock cost is in the noise (0.79&nbsp;s vs 0.80&nbsp;s, an append being dominated by the fsync). The ceiling exists to stop a log growing past what the open path will read back. Measuring the in-memory image instead would let an append through and leave a file larger than its own limit — which the next open refuses with <code>LogTooLarge</code>, turning an accepted write into a realm that will not reopen</td></tr>
+  <tr><td><strong>Compaction and rekey carry the key</strong></td><td>Both build a new log and rename it over the live one. Forgetting the key in either would rewrite an encrypted realm as cleartext — and nothing would look wrong: the realm keeps working, keeps answering, and is now readable by whoever can read the directory. There is a test for exactly that</td></tr>
+  <tr><td><strong>Rekey preserves sequence numbers</strong></td><td>Unlike compaction, which renumbers and re-bases every cursor afterwards. A rekey is not a change to the history, so every stored cursor — in <code>devices.json</code>, <code>consumers.json</code>, <code>peers.json</code>, and on every device that ever synced here — must keep meaning what it meant. It is checked rather than assumed, and a mismatch aborts with the original file untouched</td></tr>
+</table>
+
+<div class="warn"><strong>The oplog, and only the oplog.</strong> That is every op, so every document, value, collection and document name, and the whole directory of groups, projects, rooms and memberships. The side files stay legible on purpose: each has a recovery path that must work when something is already wrong, and an operator who has lost the key still needs to see which devices a realm knew about. So a stolen realm directory yields <em>no document content</em> and no usable credential — but it does yield the shape of the deployment. There is no escrow and no recovery: a lost key is a lost realm.</div>
+
+<table>
+  <tr><th>Failure</th><th>What the engine does</th><th>Operator sees</th></tr>
+  <tr><td>Power loss mid-append</td><td>The partial record fails its length or CRC check at open; the tail is dropped and the file truncated to the last complete record</td><td><code>verify</code> reports <code>torn_tail_bytes</code> and still exits <strong>0</strong></td></tr>
+  <tr><td>A record edited in place</td><td>Its CRC still passes if the editor was careful — but every <code>chain</code> value after it breaks. The log stops being served at that record</td><td><code>verify</code> exits non-zero: <em>"chain mismatch — a record was inserted, removed or rewritten"</em></td></tr>
+  <tr><td>A record edited in place, <em>encrypted</em></td><td>There is no CRC to recompute and no chain to fix up: both are inside the sealed bytes. One flipped byte anywhere in the record — nonce, ciphertext or tag — fails authentication</td><td><code>verify</code> exits non-zero: <em>"a record failed its authentication tag — the file was edited"</em>, and because the key was checked first, this is not reported as a wrong key</td></tr>
+  <tr><td>The wrong key</td><td>Refused at the header's key check value, before a single record is read</td><td><code>WrongKey</code> — explicitly not <code>LogCorrupt</code></td></tr>
+  <tr><td>Two logs concatenated</td><td>Duplicate op ids are counted and skipped at open</td><td><code>recovery.duplicate_records</code></td></tr>
+  <tr><td>A log from a newer format</td><td>Refused outright, not half-read</td><td><code>UnsupportedFormatVersion</code></td></tr>
+  <tr><td>Crash during a metadata rewrite</td><td>Temp file, <code>fsync</code>, then rename — a reader sees the old file or the new one, and the new one's bytes are on disk before it is visible</td><td>nothing; this is the point</td></tr>
+</table>
+
+<h4>Compaction that is not allowed to be quiet</h4>
+<p><code>hkm sync compact</code> rewrites the log. With <code>--prune</code> it also drops ops no document still needs — but only below <strong>two independent guards</strong>:</p>
+<ul>
+  <li><strong>the prune horizon</strong> — the lowest cursor any non-forgotten device has acknowledged, so a device that has been offline since Tuesday still receives Wednesday's superseded writes, and reaches the same answer the server has;</li>
+  <li><strong>the retention window</strong> (<code>--keep DAYS</code>, default 7) — because a single-replica realm has a horizon at the end of its log, and delivery safety alone would permit erasing the entire history of a store whose selling point is keeping one.</li>
+</ul>
+<p>Then it <strong>checks itself</strong>: every document is materialised from the old log and from the new one, and the renderings are compared. A mismatch aborts with <code>CompactionWouldChangeState</code> and leaves the original in place. A compaction that silently changes an answer is indistinguishable from corruption, so it is not permitted to be silent.</p>
+<h2 class="page-break">6. Process, concurrency and memory model</h2>
+
+<pre>
+  one PROCESS  ──  one REALM  ──  one MUTEX  ──  one TASK PER CONNECTION
+
+  accept loop (TCP)          accept loop (unix)
+        │                          │
+        └────────┬─────────────────┘
+                 │ Io.Group.concurrent
+      ┌──────────▼──────────┐
+      │ serveConnection     │   per connection:
+      │  ├ inbuf   (bytes)  │     • its own read buffer
+      │  ├ frag    (ws)     │     • its own reassembly buffer
+      │  └ arena   (msg)    │     • an arena reset after every message
+      └──────────┬──────────┘
+                 │ lock  ── microseconds ──  unlock
+      ┌──────────▼──────────┐
+      │ Store (the realm)   │   one lock for the whole realm: ops are small,
+      │  log · devices ·    │   critical sections are microseconds, and a
+      │  peers · clock      │   finer-grained scheme would have to reason
+      └─────────────────────┘   about two writers interleaving one document's
+                                merge order — the bug class this engine exists
+                                to remove.
+</pre>
+
+<p>Live updates are a <strong>long poll</strong>, not a push channel: <code>pull</code> with <code>wait_ms</code> holds the request open, and a write elsewhere bumps a generation counter that the waiting pull notices within one poll interval (50 ms by default). The cost is honest — delivery takes up to a poll interval rather than being instant. The benefit is that there is no second writer task per connection, no fan-out registry to keep in step with connection lifetimes, and no half-closed socket holding a subscription nobody reads.</p>
+
+<h3>Why the allocator choice is part of the architecture</h3>
+
+<p>Every <code>hkm</code> verb is handed a per-command <strong>arena</strong>. That is the right shape for a command that formats a few hundred strings and exits — and the wrong shape for one that runs for weeks, because <code>ArenaAllocator.free</code> is a no-op for anything but the most recent allocation. Until this review, <code>hkm sync serve</code> ran on that arena, so every finished connection, every outgrown buffer and every sent reply stayed resident: <strong>memory tracked the total work done rather than the work in flight.</strong></p>
+
+<table>
+  <tr><th>Workload against <code>--release=safe</code>, 127.0.0.1</th><th>Before</th><th>After</th></tr>
+  <tr><td>baseline, idle server</td><td>2.4 MB</td><td>2.7 MB</td></tr>
+  <tr><td>+ 10 connections, one 4 MiB message each</td><td>95 MB</td><td>2.9 MB</td></tr>
+  <tr><td>+ 30 connections</td><td>197 MB</td><td>2.9 MB</td></tr>
+  <tr><td>+ 60 connections</td><td>328 MB</td><td>3.0 MB</td></tr>
+  <tr><td>+ 500 further small connections</td><td>(still climbing)</td><td>3.0 MB</td></tr>
+  <tr><td>after 10 s idle</td><td>282 MB — never returns</td><td>3.0 MB</td></tr>
+</table>
+<figcaption>Resident set size of the server process, sampled with <code>ps -o rss=</code>. Each "large" connection sent one 4 MiB protocol line and disconnected.</figcaption>
+
+<p>The fix is structural rather than a patched <code>free</code>: a long-running command asks for <code>memory.LongLived</code>, which is a real general-purpose allocator — <code>DebugAllocator</code> in debug builds, so a genuine leak in server code still fails loudly at exit, and <code>smp_allocator</code> in release builds, which is the multi-threaded allocator a per-connection task should be allocating from. Two defences sit on top:</p>
+<ul>
+  <li><strong>per-connection buffers are given back, not retained.</strong> A connection's read buffer and message arena otherwise settle at its <em>largest</em> message and stay there: one 8 MiB push on a device that then idles for a day costs 8 MiB for the day. Above <code>big_buffer_bytes</code> (256 KiB) they are released after the message; below it, capacity is reused, so the ordinary path still allocates nothing.</li>
+  <li><strong>a fragmented WebSocket message now has a ceiling.</strong> A single frame was capped; a message split across continuation frames was not capped at all, so one client could make the server buffer without limit. Both transports now refuse at the same 8 MiB line ceiling.</li>
+</ul>
+
+<div class="warn"><strong>If you embed the engine rather than running the CLI:</strong> pass a real allocator to <code>Store.open</code> and <code>Server.init</code>. An arena will work, pass every test, and grow until the process dies.</div>
+
+<h2>7. The wire protocol, message by message</h2>
+
+<p>One JSON object per line, newline-terminated, in both directions. Request/reply, strictly ordered on a connection; the only message that is not answered immediately is a long poll. <code>hello</code> must come first.</p>
+
+<table>
+  <tr><th>Client sends</th><th>Server answers</th><th>Purpose</th></tr>
+  <tr><td><code>hello</code></td><td><code>welcome</code></td><td>Protocol version, device id, token, optional realm check</td></tr>
+  <tr><td><code>push</code></td><td><code>pushed</code></td><td>Offer up to 1,000 ops; per-op accept/duplicate/reject counts come back</td></tr>
+  <tr><td><code>pull</code></td><td><code>batch</code></td><td>Ops after a cursor, optionally filtered, optionally long-polled</td></tr>
+  <tr><td><code>ack</code></td><td><code>acked</code></td><td>"I hold everything through N" — what the peer's compaction needs</td></tr>
+  <tr><td><code>doc</code></td><td><code>docval</code></td><td>The merged document as JSON, for a read-only client that does not fold</td></tr>
+  <tr><td><code>ping</code></td><td><code>pong</code></td><td>Liveness without a WebSocket frame</td></tr>
+  <tr><td><code>join</code></td><td><code>joined</code></td><td>Declare the rooms this connection is in, for presence. Up to 32; runtime-only, never written to the log (§11)</td></tr>
+  <tr><td><code>who</code></td><td><code>who</code></td><td>Who else is online in a scope, and over which transport. An empty <code>scope</code> means "my own granted subtree"</td></tr>
+  <tr><td><code>consume</code></td><td><code>records</code></td><td>Read a durable stream from a named group's committed offset; long-polls like <code>pull</code> (§12)</td></tr>
+  <tr><td><code>commit</code></td><td><code>committed</code></td><td>Advance that group's offset. Monotonic, and it becomes a floor under compaction</td></tr>
+  <tr><td>anything malformed</td><td><code>error</code></td><td><code>{"t":"error","code":…,"message":…}</code>; the connection stays open</td></tr>
+</table>
+
+<p><code>welcome</code> also reports what the server can do, so a client need not probe:</p>
+
+<pre>
+{"t":"welcome","proto":1,"realm":"90016cd5a4742965","server_device":"c03b65e354489eae",
+ "cursor":0,"your_cursor":0,"online":1,"realm_name":"w",
+ "transports":["line","ws","http"],
+ "features":["rooms","presence","consumer-groups","deep-subscriptions"]}
+</pre>
+
+<p><code>transports</code> lists what this process is serving — <code>http</code> is absent under <code>--no-http</code>; <code>online</code> is the current connection count; and <code>features</code> gains <code>membership</code> only when the server runs <code>--require-membership</code>, which is how a client can tell whether to expect <code>not_a_member</code> before it sees one.</p>
+
+<h4>A complete session</h4>
+<pre>
+→ {"t":"hello","proto":1,"device":"a1b2c3d4e5f60718","name":"ward-tablet","token":"s3cret","realm":""}
+← {"t":"welcome","proto":1,"realm":"3c6a556c6cea1811","server_device":"783d0aaa0e31942c",
+   "cursor":412,"your_cursor":390,"realm_name":"clinic-kampala"}
+
+→ {"t":"push","ops":[
+    {"device":"a1b2c3d4e5f60718","seq":77,"wall":1796980365017,"ctr":0,"kind":"inc",
+     "partition":"clinic-a","collection":"tally","doc":"d1","path":"visits","vt":"int","value":1}]}
+← {"t":"pushed","accepted":1,"duplicates":0,"rejected":0,"cursor":413,"error":null}
+
+→ {"t":"pull","since":390,"limit":500,"wait_ms":30000,"exclude_self":true,
+   "partition":"clinic-a","collection":""}
+← {"t":"batch","cursor":413,"more":false,"ops":[ … ]}
+
+→ {"t":"ack","cursor":413}
+← {"t":"acked","cursor":413}
+</pre>
+
+<table>
+  <tr><th>Field on an op</th><th>Meaning</th></tr>
+  <tr><td><code>device</code></td><td>16 lowercase hex digits. All zeroes is the <em>anonymous probe</em> — see below</td></tr>
+  <tr><td><code>seq</code></td><td>The author's <code>dev_seq</code>. With <code>device</code> it is the op id, and therefore the idempotence key</td></tr>
+  <tr><td><code>wall</code>, <code>ctr</code></td><td>The HLC. A clock more than 5 minutes ahead of the receiver is rejected, not adopted</td></tr>
+  <tr><td><code>log</code></td><td>The <em>sender's</em> local log position. The receiver assigns its own; this is what lets a puller advance its cursor</td></tr>
+  <tr><td><code>vt</code> + <code>value</code></td><td><code>null·bool·int·float·string·bytes·json</code>. The tag travels with the value because JSON cannot tell <code>1</code> from <code>1.0</code>, and a counter that silently became a float is a merge rule changing underfoot. <code>bytes</code> is base64</td></tr>
+</table>
+
+<div class="note"><strong>The anonymous probe.</strong> A <code>hello</code> with the all-zero device id means "I am not a replica, I am only asking". It may <code>pull</code> and <code>doc</code>; <code>push</code> and <code>ack</code> are refused with <code>anonymous_readonly</code>. Crucially it is <strong>not registered as a device</strong> — a registered device's acknowledgement cursor vetoes compaction, so every dashboard that ever connected would otherwise pin the prune horizon at zero for good and the log could never be reclaimed. Use it for <code>clone</code>-time realm discovery, read-only dashboards and health checks.</div>
+
+<h4>Error codes worth handling by name</h4>
+<table>
+  <tr><td><code>unauthorised</code></td><td>Token missing or wrong — deliberately indistinguishable. In volume: an attack, or a bad rollout</td></tr>
+  <tr><td><code>realm_mismatch</code></td><td>This device is pointed at the wrong server. A <em>good</em> refusal: merging two realms into one log cannot be undone</td></tr>
+  <tr><td><code>expected_hello</code></td><td>A message arrived before the handshake; the connection is closed</td></tr>
+  <tr><td><code>bad_protocol</code></td><td>Version mismatch. Roll servers before devices</td></tr>
+  <tr><td><code>anonymous_readonly</code></td><td>A probe tried to write</td></tr>
+  <tr><td><code>bad_message</code></td><td>Malformed line. Answered and survived — one bad field should not end a sync</td></tr>
+  <tr><td><code>out_of_scope</code></td><td>The <em>token</em> does not grant that subtree. Gate two of four (§11.2)</td></tr>
+  <tr><td><code>not_a_member</code></td><td>The token allows it but this <em>device</em> is not a member of that room. Gate four. Only ever sent when the server runs <code>--require-membership</code></td></tr>
+  <tr><td><code>read_only_member</code></td><td>A member, but a <code>viewer</code>. Reads are answered; writes are not</td></tr>
+  <tr><td><code>read_only_credential</code></td><td>The <em>credential</em> was issued <code>--read-only</code>. Sent whether or not <code>--require-membership</code> is on, because the limit travels with the credential rather than with the room</td></tr>
+  <tr><td><code>not_an_owner</code></td><td>A write to the directory itself — a <code>_group</code>, <code>_project</code>, <code>_room</code> or <code>_member</code> document — from a device that is not an <code>owner</code> of that scope</td></tr>
+  <tr><td><code>too_many_rooms</code></td><td>A <code>join</code> naming more than 32 rooms. The limit is what keeps presence allocation-free</td></tr>
+  <tr><td><code>not_permitted</code></td><td><code>consume</code> or <code>commit</code> without the realm token. A durable stream reads everything, so it is never anonymous</td></tr>
+</table>
+
+<h2>8. Transports: one port, three protocols</h2>
+
+<p><strong>The first byte decides, and there is no flag.</strong> A protocol line begins with <code>{</code> and an HTTP request never does. Among the HTTP requests, a WebSocket handshake is the one that names the upgrade — checked on the header's <em>value</em>, not its presence, so a proxy that adds <code>Connection: Upgrade</code> to an ordinary POST does not get a <code>101</code> nobody asked for.</p>
+
+<pre>
+  byte 0 == '{'                      → line mode: newline-delimited JSON
+  "Upgrade: websocket" + a key       → RFC 6455 handshake, one message per text frame
+  any other HTTP request             → the HTTP bridge: POST /sync, GET /healthz
+  …and --no-http turns that last one off, leaving the first two
+</pre>
+
+<table>
+  <tr><th>Transport</th><th>Use it for</th><th>Ceilings</th></tr>
+  <tr><td>unix socket (<code>--socket</code>)</td><td>Same-host integration — a PHP-FPM pool, a worker, a sidecar. No token needed, no network exposure, filesystem permissions are the authorisation</td><td>8 MiB line</td></tr>
+  <tr><td>TCP line mode (<code>--listen</code>)</td><td>Server-to-server sync, the CLI, a native device runtime that wants the thinnest possible framing</td><td>8 MiB line, 512 connections</td></tr>
+  <tr><td>WebSocket, same port</td><td><strong>The live channel.</strong> Browsers, phones, anything behind a proxy that only passes HTTP. Held open; answers the instant a write lands</td><td>16 MiB frame, 8 MiB reassembled message</td></tr>
+  <tr><td>HTTP/1.1, same port</td><td><strong>Reconciling,</strong> and anywhere the elegant path is blocked: proxies that strip <code>Upgrade</code>, captive portals, SDKs that only expose <code>fetch</code>, a WAF that will not pass a raw line protocol</td><td>8 MiB body, 64 KiB head</td></tr>
+</table>
+
+<h3>8.1 TLS: on the client, not in the server</h3>
+
+<p><code>std.crypto.tls</code> ships a client and no server, and that asymmetry turns out to match the deployment exactly. Terminating TLS properly means certificate renewal, ALPN, session resumption and OCSP — work that nginx, Caddy and a mesh sidecar already do, and that has no business being reimplemented here. So the server binds loopback and something in front of it holds the certificate.</p>
+
+<p>The client half cannot be delegated the same way: a device in the field dials out across the internet, and there is no proxy sitting on the phone. Without TLS in the client, the realm token crossed hostile networks in the clear. So the client terminates it itself, and <strong>all three transports run inside it</strong> — the WebSocket upgrade and the <code>POST /sync</code> happen <em>within</em> the encrypted stream rather than beside it.</p>
+
+<pre>
+  device ──TLS──▶ nginx stream { listen 443 ssl; } ──cleartext──▶ 127.0.0.1:9777
+</pre>
+
+<table>
+  <tr><th>Endpoint</th><th>Encrypted</th><th>Verified</th><th>Default port</th></tr>
+  <tr><td><code>https://host</code>, <code>wss://host</code></td><td>yes</td><td>chain <em>and</em> hostname</td><td>443</td></tr>
+  <tr><td><code>http://host</code>, <code>ws://host</code></td><td>no</td><td>—</td><td>80</td></tr>
+  <tr><td><code>host</code>, <code>host:port</code></td><td>no</td><td>—</td><td>9777</td></tr>
+</table>
+
+<p>The unscheme'd spellings keep their old meaning exactly, which is why no existing script or doc example changed behaviour. <code>--tls-ca &lt;file&gt;</code> trusts a PEM <em>instead of</em> the system store and is therefore <em>stronger</em> than the default — the issuers that can mint a certificate for this realm shrink from every CA the OS ships to the one the operator runs. <code>--tls-self-signed</code> and <code>--tls-insecure</code> exist for a laptop and are named for what they cost.</p>
+
+<div class="warn"><strong>The server refuses to let the shape go wrong by accident.</strong> A non-loopback bind needs all three of: a credential to exist, every token to be at least 16 bytes (<code>--token dev</code> is refused), and <code>--insecure-cleartext</code> to state that the route is already private — a VPN, a private subnet, a pod network. Each refusal is its own error with its own fix, and the startup log says every time what is in front of the port.</div>
+
+<h3>8.2 Which one a client should use, and when</h3>
+
+<p>Not a preference — a rule, and it falls out of the two jobs a device has.</p>
+
+<p><strong>Reconciling</strong> is bounded, resumable work: offer what I wrote while I was away, then page through what I missed. Every page is a question with an answer that fits in a response, and if the link dies halfway the next attempt starts from the cursor the last answer carried. Forcing that through a long-lived socket makes it strictly worse: the socket has to survive the whole catch-up, and on a phone changing cells during a week's backlog it will not.</p>
+
+<p><strong>Staying live</strong> is unbounded, latency-sensitive work that is mostly silence. A request/response transport serves that badly and a socket serves it perfectly.</p>
+
+<p>So <code>client.syncAndFollow</code> — and <code>hkm sync watch</code> over it — reconciles over HTTP and goes live over a WebSocket, in that order, on the same cursors. Nothing about the choice is load-bearing for correctness; it is load-bearing for how quickly and how reliably the bytes arrive. If the upgrade fails, the client stays on HTTP long polling rather than giving up, because the usual reason an upgrade fails is a middlebox and a device that gives up there never syncs again. If the <em>bridge</em> is the thing missing — a server started with <code>--no-http</code> — the reconcile falls back to the line protocol, because the catch-up is the half a device cannot skip: without it the device is live and wrong.</p>
+
+<figure>
+<svg viewBox="0 0 960 420" xmlns="http://www.w3.org/2000/svg" class="fig" role="img"
+     aria-label="What happens when a device that was offline comes back: an HTTP reconcile in pages, then a WebSocket for the live phase">
+  <defs>
+    <marker id="c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f5d7a"/>
+    </marker>
+    <marker id="c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5e6468"/>
+    </marker>
+  </defs>
+
+  <text x="8" y="16" class="fh">A DEVICE COMES BACK — <tspan class="mono">hkm sync watch</tspan>, or <tspan class="mono">client.syncAndFollow</tspan></text>
+
+  <!-- lifelines -->
+  <text x="40" y="40" class="ft b">the device</text>
+  <text x="600" y="40" class="ft b">the realm</text>
+  <line x1="92" y1="48" x2="92" y2="396" class="life"/>
+  <line x1="640" y1="48" x2="640" y2="396" class="life"/>
+
+  <!-- offline band -->
+  <rect x="8" y="54" width="168" height="40" rx="4" class="box off"/>
+  <text x="18" y="70" class="fs">offline: 12 local ops</text>
+  <text x="18" y="84" class="fs">cursor 903, no network</text>
+
+  <!-- phase 1 label -->
+  <rect x="200" y="54" width="420" height="20" rx="3" class="phase http"/>
+  <text x="410" y="68" class="ftc b">PHASE 1 — RECONCILE, OVER HTTP · request/response, paged, resumable</text>
+
+  <g class="msg">
+    <line x1="92" y1="98" x2="640" y2="98" class="wire" marker-end="url(#c1)"/>
+    <text x="100" y="94" class="fs mono">POST /sync — hello + push(12 ops)</text>
+    <line x1="640" y1="122" x2="92" y2="122" class="wire back" marker-end="url(#c2)"/>
+    <text x="100" y="118" class="fs">◀ pushed accepted=12 duplicates=0 cursor=1240 — the offline writes are safe first</text>
+
+    <line x1="92" y1="152" x2="640" y2="152" class="wire" marker-end="url(#c1)"/>
+    <text x="100" y="148" class="fs mono">POST /sync — hello + pull(since=903, limit=1000, scope=acme.clinic, deep)</text>
+    <line x1="640" y1="176" x2="92" y2="176" class="wire back" marker-end="url(#c2)"/>
+    <text x="100" y="172" class="fs">◀ batch 1000 ops, more=true — applied, then the cursor is stored: an interrupted catch-up RESUMES</text>
+
+    <line x1="92" y1="206" x2="640" y2="206" class="wire" marker-end="url(#c1)"/>
+    <text x="100" y="202" class="fs mono">POST /sync — pull(since=1903) · ack(1903)</text>
+    <line x1="640" y1="230" x2="92" y2="230" class="wire back" marker-end="url(#c2)"/>
+    <text x="100" y="226" class="fs">◀ batch 337 ops, more=false — caught up. The ack is what lets the realm reclaim disk.</text>
+  </g>
+
+  <rect x="660" y="90" width="292" height="146" rx="4" class="note-box"/>
+  <text x="672" y="108" class="ft b">Why not a socket for this</text>
+  <text x="672" y="124" class="fs">A week's backlog is minutes of paging.</text>
+  <text x="672" y="136" class="fs">Over a socket, a link that dies halfway</text>
+  <text x="672" y="148" class="fs">costs the whole catch-up and the next</text>
+  <text x="672" y="160" class="fs">attempt starts again. Over HTTP it costs</text>
+  <text x="672" y="172" class="fs">one page, because the cursor advanced</text>
+  <text x="672" y="184" class="fs">with the page before it.</text>
+  <text x="672" y="204" class="fs">And a POST crosses the proxies, captive</text>
+  <text x="672" y="216" class="fs">portals and SDKs that strip or forbid</text>
+  <text x="672" y="228" class="fs">everything else.</text>
+
+  <!-- phase 2 -->
+  <rect x="200" y="252" width="420" height="20" rx="3" class="phase ws"/>
+  <text x="410" y="266" class="ftc b">PHASE 2 — STAY LIVE, OVER A WEBSOCKET · unbounded, low latency</text>
+
+  <g class="msg">
+    <line x1="92" y1="294" x2="640" y2="294" class="wire" marker-end="url(#c1)"/>
+    <text x="100" y="290" class="fs mono">GET /sync — Upgrade: websocket</text>
+    <line x1="640" y1="316" x2="92" y2="316" class="wire back" marker-end="url(#c2)"/>
+    <text x="100" y="312" class="fs">◀ 101 Switching Protocols — or, if a proxy ate it, the client stays on HTTP long polling</text>
+
+    <line x1="92" y1="342" x2="640" y2="342" class="wire" marker-end="url(#c1)"/>
+    <text x="100" y="338" class="fs mono">join ["acme.clinic.triage"]</text>
+    <line x1="640" y1="364" x2="92" y2="364" class="wire back" marker-end="url(#c2)"/>
+    <text x="100" y="360" class="fs">◀ joined, online=4 — now the client knows the room is worth a socket (<tspan class="mono">--live-above</tspan>)</text>
+
+    <line x1="92" y1="390" x2="640" y2="390" class="wire" marker-end="url(#c1)"/>
+    <text x="100" y="386" class="fs mono">pull(wait_ms=25000) — held open; answers the instant a write lands, not on a timer</text>
+  </g>
+
+  <rect x="660" y="252" width="292" height="158" rx="4" class="note-box"/>
+  <text x="672" y="270" class="ft b">What makes the live phase cheap</text>
+  <text x="672" y="286" class="fs">A held pull waits on a GENERATION</text>
+  <text x="672" y="298" class="fs">COUNTER, not a timer. It changes only</text>
+  <text x="672" y="310" class="fs">when a write lands, so a waiting device</text>
+  <text x="672" y="322" class="fs">costs a sleeping task and no scan of the</text>
+  <text x="672" y="334" class="fs">log at all.</text>
+  <text x="672" y="354" class="fs">And when the socket dies — it will —</text>
+  <text x="672" y="366" class="fs">that is the expected ending, not a</text>
+  <text x="672" y="378" class="fs">failure: the stored cursors make the</text>
+  <text x="672" y="390" class="fs">reconnect resume rather than restart.</text>
+  <text x="672" y="404" class="fs">Nothing is re-sent and nothing is skipped.</text>
+</svg>
+<figcaption><strong>Figure 3 — a device comes back.</strong> Push first, so the offline writes are safe on the peer before the connection is spent on receiving; then page the backlog, storing the cursor after each page; then upgrade. Every arrow is the same protocol over a different transport.</figcaption>
+</figure>
+
+<h3>8.3 The WebSocket specifics the engine enforces, and why</h3>
+
+<p><strong>Client frames must be masked</strong> — RFC 6455 requires it, and the requirement is not cosmetic: unmasked client payloads are what let a hostile page steer bytes through a confused proxy and have them read as a second HTTP request. Reserved bits and unknown opcodes are refused; control frames may not be fragmented or oversized; <code>ping</code> is answered with <code>pong</code> carrying the same payload. The client half is the mirror image: it masks what it sends with bytes from the real random source, and it refuses a <code>101</code> whose <code>Sec-WebSocket-Accept</code> does not answer the key it sent — a <code>101</code> from a proxy replaying a cached upgrade would otherwise leave it framing bytes nobody is unframing. <code>permessage-deflate</code> is deliberately <em>not</em> implemented: compression over a shared context is where CRIME-class attacks live, and the payload is already small JSON.</p>
+
+<h3>8.4 What the HTTP bridge answers</h3>
+
+<table>
+  <tr><th>Request</th><th>Answer</th><th>Notes</th></tr>
+  <tr><td><code>POST /sync</code><br><span class="sub">body: protocol lines, newline-delimited</span></td><td>The replies, newline-delimited, in order</td><td>One round trip for a whole exchange. <code>hello</code> is the first line of every body, because an HTTP request may arrive on a connection the server has never authenticated — through a load balancer that is the normal case</td></tr>
+  <tr><td><code>GET /healthz</code></td><td><code>{"ok":true,"ops":N,"cursor":N,"online":N,"proto":1}</code></td><td>Answers before any token, and says nothing about the realm's name or contents. A real end-to-end probe: it proves the realm opened</td></tr>
+  <tr><td><code>GET /</code></td><td>One line of text</td><td>For a person who guessed the port</td></tr>
+  <tr><td><code>OPTIONS</code> anything</td><td><code>204</code> with the CORS headers, if the origin passed</td><td>So a browser's preflight succeeds for an allowed origin and fails for every other</td></tr>
+</table>
+
+<div class="note"><strong>The <code>Origin</code> rule applies to the bridge too.</strong> A browser always sends <code>Origin</code> and a native client never does, so the presence of the header means "this came from a page" and the page has to be one the operator named with <code>--origin</code>. An unnamed origin gets <code>403</code>, and an allowed one gets exactly one <code>Access-Control-Allow-Origin</code> naming itself — never a wildcard, which would hand every page on the internet a realm's contents. Responses carry <code>Cache-Control: no-store</code>: a sync answer is the state of a realm at one instant, and a proxy that cached it would serve a device a document that had since changed, with no way for the device to tell.</div>
+
+<div class="warn"><strong>What the bridge does not do.</strong> Chunked bodies are refused rather than half-understood, and a response with no <code>Content-Length</code> is refused by the client rather than read to end-of-stream — on a keep-alive connection, "read until it closes" is indistinguishable from a hang. TLS is not terminated here; put a proxy in front, as §10 describes.</div>
+
+<h2>9. Using it — CLI, browser, PHP kernel, embedded</h2>
+
+<h3>9.1 The CLI, end to end</h3>
+<pre>
+# ── server ───────────────────────────────────────────────────────────────
+hkm sync init  --dir /srv/realms/clinic --name clinic-kampala
+hkm sync serve --dir /srv/realms/clinic \
+               --listen 127.0.0.1:9777 \
+               --socket /run/hkm/clinic.sock \
+               --token "$HKM_SYNC_TOKEN" \
+               --origin https://app.example.org \   # browsers: allow-list, or none get in
+               --require-membership \                # a device must be in the room's list
+               --idle 120                            # close a silent connection
+# line, WebSocket and HTTP are all on --listen already; --no-http drops the third
+
+# multi-tenant: one token per partition instead of one for the realm
+hkm sync serve --dir /srv/realms/shared \
+               --partition-token tenantA:"$A_SECRET" \
+               --partition-token tenantB:"$B_SECRET"
+
+# ── device ───────────────────────────────────────────────────────────────
+hkm sync clone sync.example.org:9777 --dir ~/.hkm/clinic \
+               --token "$HKM_SYNC_TOKEN" --name ward-tablet
+
+hkm sync inc tally d1 visits 1          --dir ~/.hkm/clinic   # offline is fine
+hkm sync set patients p1 vitals.bp "128/82" --dir ~/.hkm/clinic
+hkm sync now sync.example.org:9777      --dir ~/.hkm/clinic --token "$HKM_SYNC_TOKEN"
+hkm sync get patients p1                --dir ~/.hkm/clinic
+
+# reconcile over HTTP, then stay live over a WebSocket — the whole policy, one verb
+hkm sync watch sync.example.org:9777 --dir ~/.hkm/clinic \
+               --token "$HKM_SYNC_TOKEN" --room clinic-kampala.ward-a.triage \
+               --follow --live-above 2        # hold the socket only when 2+ are online
+
+# ── rooms and project groups (ordinary local writes — they sync like any op) ──
+export HKM_SYNC_DIR=~/.hkm/clinic
+hkm sync group   create clinic-kampala
+hkm sync project create clinic-kampala.ward-a
+hkm sync room    create clinic-kampala.ward-a.triage
+hkm sync grant   clinic-kampala.ward-a.triage a1b2c3d4e5f60718 --role editor
+hkm sync members clinic-kampala.ward-a.triage
+hkm sync rooms                          # scopes that hold data, not merely declarations
+hkm sync set notes n1 body "seen"  --room clinic-kampala.ward-a.triage
+hkm sync get notes n1              --room clinic-kampala.ward-a.triage
+
+# ── a durable stream, read at its own pace (on the consumer) ─────────────
+hkm sync consume sync.example.org:9777 --group billing --follow \
+                 --token "$HKM_SYNC_TOKEN" --scope clinic-kampala --deep
+
+# ── operator ──────────────────────────────────────────────────────────────
+hkm sync stat | devices | log --json | verify | compact --prune --keep 7
+# read-only verbs work against a LIVE realm; writing ones are refused while it serves
+hkm sync verify --repair     # only after reading what it says is at stake
+
+# consumer groups live in the SERVER's realm, so these run there, with its --dir
+hkm sync consumers --dir /srv/realms/clinic     # offsets, lag, and the horizon they pin
+hkm sync retire billing --dir /srv/realms/clinic  # stop the realm first: this one writes
+</pre>
+
+<h3>9.2 From a browser, over WebSocket</h3>
+<pre>
+const ws = new WebSocket("wss://sync.example.org/realm/clinic");
+const send = (m) =&gt; ws.send(JSON.stringify(m));
+let cursor = Number(localStorage.getItem("cursor") || 0);
+
+ws.onopen = () =&gt; send({
+  t: "hello", proto: 1,
+  device: localStorage.getItem("device"),   // 16 hex digits, minted ONCE
+  name: "browser", token: TOKEN,
+});
+
+ws.onmessage = (ev) =&gt; {
+  const m = JSON.parse(ev.data);
+  switch (m.t) {
+    case "welcome":
+      poll();                                // start the live channel
+      break;
+    case "batch":
+      for (const op of m.ops) apply(op);     // your local fold
+      cursor = Math.max(cursor, m.cursor);
+      localStorage.setItem("cursor", cursor);
+      send({ t: "ack", cursor });            // ALWAYS ack, even when empty
+      poll();                                // immediately re-arm
+      break;
+    case "error":
+      console.warn(m.code, m.message);       // handle realm_mismatch loudly
+      break;
+  }
+};
+
+// One outstanding long poll IS the subscription.
+const poll = () =&gt; send({ t: "pull", since: cursor, limit: 500, wait_ms: 30000 });
+
+// A write is an op. Mint ids locally; never wait for the server.
+const write = (kind, collection, doc, path, value) =&gt; send({
+  t: "push", ops: [{
+    device: localStorage.getItem("device"),
+    seq: nextDevSeq(),                       // monotonic, persisted
+    wall: Date.now(), ctr: 0,
+    kind, collection, doc, path,
+    vt: typeof value === "number" ? "int" : "string", value,
+  }],
+});
+</pre>
+<div class="note">A browser client that only <em>reads</em> should use the anonymous probe (<code>device: "0000000000000000"</code>) and the <code>doc</code> message: no device registration, no hold on compaction, no fold to implement.</div>
+
+<h3>9.3 From the PHP kernel</h3>
+<p>The engine is a separate process, so it reaches the kernel the way every other piece of infrastructure does — behind a port interface, implemented by a plugin, never by the kernel itself.</p>
+<pre>
+Kernel  defines the contract            Plugin  implements it            Project  wires it
+─────────────────────────────           ────────────────────────         ─────────────────
+interface DeviceSyncPort {              final class HkmSyncGateway       withPorts([
+  push(array $ops): PushResult;           implements DeviceSyncPort {      DeviceSyncPort::class =&gt;
+  pull(int $since, int $limit,            // unix socket, one line        fn() =&gt; new HkmSyncGateway(
+       string $partition): Batch;         // per message, request/reply     env('HKM_SYNC_SOCKET'),
+  document(string $c, string $d): ?array; }                                 env('HKM_SYNC_TOKEN'),
+}                                                                        ),
+                                                                         ])
+</pre>
+<ul>
+  <li><strong>Gateway, not repository.</strong> It speaks to an external process over a socket, so by the five access rules it is a <code>Gateway</code>: vendor/transport only, no DB, no services, and every transport error translated into <code>GatewayException</code> so none escapes the layer.</li>
+  <li><strong>A long-running subscriber is a server, not a command.</strong> If a module needs to react to incoming ops, declare it in <code>servers[]</code> and implement <code>ServerContract</code> — the supervised surface for exactly this shape. Keep real work out of <code>stop()</code>: it runs from a signal handler, between two opcodes of the loop.</li>
+  <li><strong>Prefer the unix socket</strong> from PHP-FPM: no token to leak into a config file, no port to firewall, and filesystem permissions are the authorisation.</li>
+  <li><strong>Declare every env var</strong> the module reads in <code>module.json</code> <code>config[]</code>, or the boot fails — <code>HKM_SYNC_SOCKET</code>, <code>HKM_SYNC_TOKEN</code>, <code>HKM_SYNC_PARTITION</code>.</li>
+</ul>
+
+<h3>9.4 Embedded in Zig</h3>
+<pre>
+const sync = @import("sync/root.zig");
+
+var long = memory.LongLived.init();          // NOT an arena — see §6
+defer _ = long.deinit();
+const a = long.allocator();
+
+var store = try sync.Store.open(a, io, "/srv/realms/clinic", .{});
+defer store.close();
+
+_ = try store.write(.inc, "clinic-a", "tally", "d1", "visits",
+                    .{ .int = 1 }, sync.nowMs(io));
+
+var server = sync.Server.init(a, io, &amp;store, .{
+    .token = token, .tcp = "127.0.0.1:9777", .max_wait_ms = 25_000,
+});
+try server.listen();
+defer server.deinit();
+try server.run();
+</pre>
+
+<h2>10. Reliability with HTTP and WebSocket in front</h2>
+
+<p>The engine deliberately ships no TLS, no per-device credentials and no retry policy. That is not an oversight — those are the parts a deployment wants to own, and every mature stack already has a component for each. What follows is the arrangement that makes the whole thing reliable, in the order the bytes travel.</p>
+
+<pre>
+ device / browser
+   │  wss:// or https://           TLS 1.3, HSTS, your own certificates
+   ▼
+ ┌─────────────────────────────────────────────────────────────────────┐
+ │ nginx / Caddy / Traefik            ← terminate TLS, authenticate,  │
+ │  · per-device rate limit             rate-limit, route by realm    │
+ │  · WebSocket upgrade passthrough                                   │
+ │  · proxy_read_timeout  >  max_wait_ms                              │
+ │  · proxy_buffering off  (a long poll must not be buffered)         │
+ └───────────────┬─────────────────────────────────────────────────────┘
+                 │ 127.0.0.1:9777  or  unix:/run/hkm/clinic.sock
+                 ▼
+ ┌─────────────────────────────────────────────────────────────────────┐
+ │ hkm sync serve — ONE PROCESS PER REALM, supervised                 │
+ │  token · partition tokens · realm lock · idle deadline             │
+ │  origin allow-list · connection ceiling · line ceiling             │
+ └───────────────┬─────────────────────────────────────────────────────┘
+                 ▼
+            realm directory  ──  backups  ──  weekly verify
+</pre>
+
+<h4>The three numbers that must be in the right order</h4>
+<table>
+  <tr><th>Setting</th><th>Default</th><th>Rule</th></tr>
+  <tr><td>engine <code>poll_interval_ms</code></td><td>50 ms</td><td>Worst-case delivery latency for a change. Lower costs CPU per waiting device; higher costs responsiveness</td></tr>
+  <tr><td>engine <code>max_wait_ms</code></td><td>50 s</td><td>How long a long poll is held. Must stay <em>below</em> the proxy idle timeout, so the <strong>server</strong> decides when a connection goes quiet</td></tr>
+  <tr><td>proxy <code>proxy_read_timeout</code></td><td>often 60 s</td><td>Must exceed <code>max_wait_ms</code>. Get this backwards and every live subscription dies at the middlebox and reconnects in a loop — a self-inflicted thundering herd</td></tr>
+</table>
+
+<pre>
+# nginx — WebSocket and long poll to one realm
+location /realm/clinic {
+    proxy_pass              http://127.0.0.1:9777;
+    proxy_http_version      1.1;
+    proxy_set_header        Upgrade    $http_upgrade;
+    proxy_set_header        Connection "upgrade";
+    proxy_read_timeout      75s;        # &gt; the engine's max_wait_ms (50s)
+    proxy_send_timeout      75s;
+    proxy_buffering         off;        # a held poll must not be buffered
+    client_max_body_size    8m;         # matches the engine's line ceiling
+    limit_req               zone=sync burst=20 nodelay;
+}
+</pre>
+
+<div class="warn"><strong>HTTP/2 and HTTP/3 stop at the proxy.</strong> The engine speaks HTTP/1.1 upgrade only; WebSocket over HTTP/2 needs extended CONNECT (RFC 8441) and is not implemented. Terminate H2/H3 at the edge and proxy to the engine over HTTP/1.1 — which is what nginx, Caddy and Traefik all do by default. There is no benefit to be had anyway: one long-lived connection per device gains nothing from multiplexing.</div>
+
+<h4>What each layer buys you</h4>
+<table>
+  <tr><th>Add</th><th>Reliability it buys</th><th>Note</th></tr>
+  <tr><td>TLS at the edge (wss/https)</td><td>Confidentiality and integrity on the wire; without it every field of every document and the token travel in clear text</td><td>Mandatory off-host. The engine has none</td></tr>
+  <tr><td>mTLS or an edge auth subrequest</td><td>Per-<em>device</em> identity and revocation, which a shared token cannot express — a partition token scopes a tenant, not a handset</td><td>Map a client certificate to a partition token; keep the sync port private</td></tr>
+  <tr><td>An <code>--origin</code> allow-list</td><td>Stops a page the user merely visited from driving the realm. WebSocket is not subject to the same-origin policy, so this is the only thing that does</td><td>In the engine. Refuses any request carrying an <code>Origin</code> that was not named; a native client sends none</td></tr>
+  <tr><td>Connection limits at the edge (<code>limit_conn</code>)</td><td>Depth behind the engine's own idle deadline: the proxy sheds the flood before a slot is taken at all</td><td>The engine closes a silent connection after 120 s, and after 10 s if it has not said <code>hello</code></td></tr>
+  <tr><td>Rate limiting per device</td><td>One misbehaving phone cannot consume a realm's write path</td><td>The engine will accept a thousand ops a second from one client</td></tr>
+  <tr><td>WebSocket keepalive (ping/pong)</td><td>Dead-connection detection through NAT and mobile networks; the engine answers pings already</td><td>Interval below the NAT idle timeout, typically 30–60 s</td></tr>
+  <tr><td>Client backoff with jitter</td><td>A thousand devices that lost the server do not reconnect in the same second</td><td>The engine does not retry for you — the caller drives <code>hkm sync now</code></td></tr>
+  <tr><td>Sticky routing by realm</td><td>Availability, not correctness any more: the engine's realm lock refuses a second writer outright, so a misrouted request now fails loudly instead of corrupting the log</td><td>Route <code>/realm/&lt;name&gt;</code> to that realm's process</td></tr>
+  <tr><td>A read-only replica (pull-only sync)</td><td>Reporting and dashboards that cannot write, and cannot take the primary down</td><td><code>hkm sync pull</code> on a timer into a separate realm directory</td></tr>
+  <tr><td>Supervision (<code>servers[]</code>, systemd, launchd)</td><td>A crash becomes a restart; a restart replays the log and loses nothing</td><td>The log <em>is</em> the recovery mechanism. <code>SIGTERM</code> and <code>SIGINT</code> stop the listeners and let in-flight work finish, so a rolling restart is not a dropped reply</td></tr>
+</table>
+
+<h4>Why the protocol survives bad networks</h4>
+<ul>
+  <li><strong>Every message is idempotent.</strong> Op ids deduplicate, so a retry after an unacknowledged push is free. There is no "sync session" to recover.</li>
+  <li><strong>Both directions page.</strong> A device offline for a week pages through at full speed: <code>more: true</code> tells it to come straight back rather than wait a poll interval.</li>
+  <li><strong>Cursors advance only after the page they cover has been applied</strong> — an interrupted sync resumes rather than restarts, and never skips.</li>
+  <li><strong>Push happens before pull.</strong> A connection that dies between the two has still made the device's own offline writes safe on the server.</li>
+  <li><strong>A malformed message is answered, not fatal.</strong> One bad field from a buggy client version does not end the connection.</li>
+</ul>
+
+<h2>11. Rooms, projects, groups — and who may reach them</h2>
+
+<p>A scope is a dotted path, at most four segments deep, and it travels in the op's existing <code>partition</code> field:</p>
+
+<pre>
+  ""                            the realm's default scope
+  acme                          a GROUP     — one organisation, one tenant
+  acme.clinic                   a PROJECT   — one body of work in that group
+  acme.clinic.triage            a ROOM      — one live collaboration space
+  acme.clinic.triage.bay-3      a SUB-ROOM  — as deep as it goes
+</pre>
+
+<p><strong>Why a path and not a second field.</strong> A document's identity is <code>(scope, collection, doc)</code>. Making "room" a separate field would have added a fourth component to that identity and a fifth to every index key, and every one of those places is somewhere a missing room check becomes two tenants' documents folding into each other — the exact bug <code>partition</code> itself was added to fix. A path keeps the identity a triple and puts the hierarchy inside one component, where exactly one function has to be right about it: <code>scope.covers</code>.</p>
+
+<figure>
+<svg viewBox="0 0 960 476" xmlns="http://www.w3.org/2000/svg" class="fig" role="img"
+     aria-label="The scope hierarchy: groups contain projects contain rooms, with what each token and subscription covers">
+  <defs>
+    <marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f5d7a"/>
+    </marker>
+  </defs>
+
+  <text x="8" y="16" class="fh">ONE FIELD, FOUR LEVELS — the op's <tspan class="mono">partition</tspan> holds a path, so a room costs no change to the record format</text>
+
+  <!-- the tree -->
+  <rect x="8" y="30" width="176" height="34" rx="4" class="box"/>
+  <text x="18" y="50" class="ft b">realm “clinic”</text>
+  <text x="18" y="60" class="fs">one log, one lock, one port</text>
+
+  <!-- group acme -->
+  <path d="M96,64 L96,86 L130,86" class="tree"/>
+  <rect x="130" y="70" width="250" height="32" rx="4" class="box grp"/>
+  <text x="140" y="84" class="ft mono">acme</text>
+  <text x="140" y="96" class="fs">GROUP · one organisation, one tenant</text>
+
+  <!-- project clinic -->
+  <path d="M150,102 L150,132 L190,132" class="tree"/>
+  <rect x="190" y="116" width="250" height="32" rx="4" class="box prj"/>
+  <text x="200" y="130" class="ft mono">acme.clinic</text>
+  <text x="200" y="142" class="fs">PROJECT · one body of work</text>
+
+  <!-- rooms -->
+  <path d="M210,148 L210,176 L250,176" class="tree"/>
+  <rect x="250" y="160" width="250" height="32" rx="4" class="box room"/>
+  <text x="260" y="174" class="ft mono">acme.clinic.triage</text>
+  <text x="260" y="186" class="fs">ROOM · 3 devices live</text>
+
+  <path d="M210,148 L210,220 L250,220" class="tree"/>
+  <rect x="250" y="204" width="250" height="32" rx="4" class="box room"/>
+  <text x="260" y="218" class="ft mono">acme.clinic.waiting</text>
+  <text x="260" y="230" class="fs">ROOM · 1 device live</text>
+
+  <!-- project billing -->
+  <path d="M150,102 L150,264 L190,264" class="tree"/>
+  <rect x="190" y="248" width="250" height="32" rx="4" class="box prj"/>
+  <text x="200" y="262" class="ft mono">acme.billing</text>
+  <text x="200" y="274" class="fs">PROJECT</text>
+
+  <path d="M210,280 L210,308 L250,308" class="tree"/>
+  <rect x="250" y="292" width="250" height="32" rx="4" class="box room"/>
+  <text x="260" y="306" class="ft mono">acme.billing.queue</text>
+  <text x="260" y="318" class="fs">ROOM · nobody live</text>
+
+  <!-- the lookalike -->
+  <path d="M96,64 L96,352 L130,352" class="tree"/>
+  <rect x="130" y="336" width="250" height="32" rx="4" class="box bad"/>
+  <text x="140" y="350" class="ft mono">acme-corp</text>
+  <text x="140" y="362" class="fs">a DIFFERENT group — same leading bytes</text>
+
+  <!-- annotations -->
+  <path d="M380,86 C470,86 500,60 520,60" class="wire" marker-end="url(#b1)"/>
+  <rect x="520" y="38" width="432" height="46" rx="4" class="note-box"/>
+  <text x="532" y="55" class="ft b">A token for a group covers the whole subtree</text>
+  <text x="532" y="70" class="fs mono">--partition-token acme:$SECRET</text>
+  <text x="532" y="80" class="fs">→ every project and room under <tspan class="mono">acme</tspan>, now and after one is added. No reissue.</text>
+
+  <path d="M440,132 C480,132 500,124 520,124" class="wire" marker-end="url(#b1)"/>
+  <rect x="520" y="96" width="432" height="60" rx="4" class="note-box"/>
+  <text x="532" y="113" class="ft b">One subscription covers many rooms</text>
+  <text x="532" y="128" class="fs mono">pull --scope acme.clinic --deep</text>
+  <text x="532" y="140" class="fs">A phone subscribes to the project it has open, not to a list of rooms it then has</text>
+  <text x="532" y="151" class="fs">to keep in step — and a room created while it was offline arrives on its next pull.</text>
+
+  <path d="M500,176 C508,176 512,190 520,190" class="wire" marker-end="url(#b1)"/>
+  <rect x="520" y="168" width="432" height="60" rx="4" class="note-box"/>
+  <text x="532" y="185" class="ft b">A room is part of a document's IDENTITY</text>
+  <text x="532" y="200" class="fs mono">(scope, collection, doc)</text>
+  <text x="532" y="212" class="fs">Two rooms may hold <tspan class="mono">notes/shared</tspan> and they are two documents. Filtering alone</text>
+  <text x="532" y="223" class="fs">would have folded them into each other and shown a mixture of both.</text>
+
+  <path d="M500,308 C508,308 512,268 520,268" class="wire" marker-end="url(#b1)"/>
+  <rect x="520" y="240" width="432" height="72" rx="4" class="note-box"/>
+  <text x="532" y="257" class="ft b">Membership inherits downward; the strongest role wins</text>
+  <text x="532" y="272" class="fs mono">grant acme.clinic &lt;device&gt; --role viewer</text>
+  <text x="532" y="284" class="fs">→ may read every room in the project and change none of them. A member of one</text>
+  <text x="532" y="295" class="fs">room is a member of that room alone. Promoting at the group level cannot be</text>
+  <text x="532" y="306" class="fs">undercut by a stale viewer row on one room.</text>
+
+  <path d="M380,352 C470,352 500,346 520,346" class="wire" marker-end="url(#b1)"/>
+  <rect x="520" y="324" width="432" height="58" rx="4" class="warn-box"/>
+  <text x="532" y="341" class="ft b">Matched on segment boundaries, never on bytes</text>
+  <text x="532" y="356" class="fs"><tspan class="mono">covers("acme", "acme-corp")</tspan> is <tspan class="b">false</tspan>. A plain <tspan class="mono">startsWith</tspan> would have said true and</text>
+  <text x="532" y="367" class="fs">handed one tenant's realm to another's token. The whole boundary rests on that</text>
+  <text x="532" y="378" class="fs">one function, which is why it is one function.</text>
+
+  <!-- the honest limit -->
+  <rect x="8" y="396" width="944" height="72" rx="5" class="warn-box"/>
+  <text x="22" y="414" class="ft b">What a scope is not</text>
+  <text x="22" y="432" class="fs">A client <tspan class="b">chooses</tspan> the scope it asks for, so the hierarchy is routing and filtering — not an access control. The boundary is the token, and, when the</text>
+  <text x="22" y="446" class="fs">operator turns it on with <tspan class="mono">--require-membership</tspan>, the directory. Membership is per <tspan class="b">device</tspan>, because a device id is the only identity this engine has:</text>
+  <text x="22" y="460" class="fs">it answers “may this handset into this room”, never “may this person”. A handset handed to someone else carries its membership with it.</text>
+</svg>
+<figcaption><strong>Figure 2 — the hierarchy, and what each thing covers.</strong> A token covers a subtree; a subscription covers a subtree; membership inherits downward. All three are the same prefix test on segment boundaries, and the near miss on the left is why it is a segment test rather than a byte test.</figcaption>
+</figure>
+
+<h3>11.1 The directory is data</h3>
+
+<p>Every group, project, room and membership row is an ordinary CRDT document in the realm's own log — not a JSON file beside it, not a table the engine would then have to keep in step with the log. That choice pays for itself four times over:</p>
+
+<ul>
+  <li><strong>A device can create a room with no network.</strong> The room is a write; writes work offline. It appears on the server when the device next reconciles.</li>
+  <li><strong>Two administrators who each add a member while partitioned both keep their member</strong>, because membership is a set and sets union. A side table would have made that last-write-wins and silently dropped one person's access.</li>
+  <li><strong>The directory syncs to devices for free.</strong> A phone renders the room list it is allowed to see without a second endpoint.</li>
+  <li><strong>Revocation is answerable.</strong> Removing a member is a document tombstone, so who granted the access and when is still in the history after the access is gone — which is exactly the question an audit asks.</li>
+</ul>
+
+<p>A group's rows all live at the group's own scope, depth one, so one subscription to <code>acme</code> carries the whole of that group's structure and a token for <code>acme</code> can read it. The document id <em>is</em> the full scope path, which makes a lookup a single <code>document</code> call rather than a scan.</p>
+
+<table>
+  <tr><th>Scope</th><th>Collection</th><th>Document id</th></tr>
+  <tr><td><code>acme</code></td><td><code>_group</code></td><td><code>acme</code></td></tr>
+  <tr><td><code>acme</code></td><td><code>_project</code></td><td><code>acme.clinic</code></td></tr>
+  <tr><td><code>acme</code></td><td><code>_room</code></td><td><code>acme.clinic.triage</code></td></tr>
+  <tr><td><code>acme</code></td><td><code>_member</code></td><td><code>acme.clinic.triage:0a1b2c3d4e5f6071</code></td></tr>
+</table>
+
+<p>The member id is split from the <em>right</em>, by fixed width: a scope may legitimately contain <code>:</code> (<code>tenant:42.proj:7</code>) and a device id never does, so the last sixteen bytes are the device and the byte before them is the separator. Splitting on the first colon would have cut a tenant name in half.</p>
+
+<h3>11.2 Six gates, in order, and what each one actually decides</h3>
+
+<table>
+  <tr><th>Gate</th><th>Question it answers</th><th>What it is not</th></tr>
+  <tr><td><strong>Identity</strong><br><span class="sub">the scope is part of <code>(scope, collection, doc)</code></span></td><td>Which document is this?</td><td>Not a permission. It stops two rooms' same-named documents merging; it does not stop anyone naming either</td></tr>
+  <tr><td><strong>Expiry</strong><br><span class="sub"><code>cred issue … --expires-in 30d</code></span></td><td>Is this credential still inside its window — <em>right now</em>, not at the handshake?</td><td>Not a session timeout. It is re-checked on every operation, reads included, because a credential checked only at hello is one a connection outlives by never reconnecting — and the device whose access was withdrawn is precisely the one that would not reconnect</td></tr>
+  <tr><td><strong>The credential</strong><br><span class="sub"><code>--partition-token acme:$SECRET</code>, or <code>cred issue … --scope acme</code></span></td><td>Which subtree was this caller issued?</td><td>A <em>shared</em> token is not per device — everyone holding that secret has the same reach. A <strong>device credential</strong> is, and can be revoked on its own</td></tr>
+  <tr><td><strong>The credential's own limit</strong><br><span class="sub"><code>cred issue … --read-only</code></span></td><td>May this caller write at all?</td><td>Not a property of the room. It travels with the credential, so it holds whether or not <code>--require-membership</code> is on</td></tr>
+  <tr><td><strong>Attribution</strong><br><span class="sub"><code>cred issue … --may-forward</code> to opt out</span></td><td>Is this op's <code>device</code> the one that authenticated?</td><td>Not a signature. It confines a <em>credential</em> to its own device's ops; the realm token and partition tokens are exempt, because they carry no device identity and are what a relay presents. So it stops a phone forging a phone, not a relay forging anything</td></tr>
+  <tr><td><strong>Membership</strong><br><span class="sub"><code>--require-membership</code></span></td><td>Was this <em>device</em> let into this room, and may it write?</td><td>Not per person. A device id is the only identity the engine has — and an unpinned credential <em>chooses</em> it rather than proving it, which is what <code>cred issue --device</code> closes</td></tr>
+</table>
+
+<div class="note"><strong>Why attribution is a gate at all.</strong> Forged authorship is the obvious harm and the smaller one. An op's identity is <code>(device, dev_seq)</code>, so a connection writing in another device's name consumes sequence numbers that device's own writes will later be de-duplicated against and dropped as "already seen" — while that device is told each write landed and drops it from its outbox. A quiet, permanent, one-sided data loss, available to any authenticated caller, and invisible on both ends. The fix had to leave transitive replication working, which is why the rule binds the thing that has a device identity (a credential) and not the thing that does not (a shared token).</div>
+
+<h3>11.3 Per-device credentials: what makes a lost phone survivable</h3>
+
+<p>A shared token has one failure mode that no amount of scoping fixes: it cannot be taken away from one holder. Rotating it locks out every device in the scope at once, each of which then needs a visit, and nothing in the realm records which device leaked it in the first place. A credential is one secret for one device, held in <code>creds.json</code>.</p>
+
+<table>
+  <tr><th>Decision</th><th>Why</th></tr>
+  <tr><td><strong>Never in the oplog</strong></td><td>The directory (<code>_group</code>, <code>_member</code>, …) lives in the log because every replica needs it to agree. Credentials must not: the log replicates to every device, so verifiers in it would hand every phone the material for every other phone. <code>creds.json</code> sits beside <code>devices.json</code> and <code>consumers.json</code> and is the one file in a realm that never travels</td></tr>
+  <tr><td><strong>SHA-256, no salt, no KDF</strong></td><td>Deliberate rather than lazy. A secret here is 32 bytes from the OS CSPRNG, so there is no dictionary to run and nothing for a slow hash to slow down. Hashing at all is so that a leaked <code>creds.json</code> is not a set of working credentials. A <em>password</em> would need Argon2 — and <code>issue</code> being the only way to mint one is what stops this becoming a password store</td></tr>
+  <tr><td><strong>Re-read when the file changes</strong></td><td>Checked once per connection, so a revoke lands on a <em>running</em> server. The alternative is telling an operator that locking out a lost device needs a restart, at the exact moment a restart is least welcome</td></tr>
+  <tr><td><strong>Never realm authority</strong></td><td>The realm token bypasses membership and is what a consumer group requires, because it is the operator's own. A credential with an empty scope grants the whole realm's <em>data</em> and still nothing else, so "give this phone everything" cannot silently also mean "let it skip membership and retire consumer groups"</td></tr>
+  <tr><td><strong>Revoked, not deleted</strong></td><td>The id stays spoken for, so it can never be reissued to a different device and inherit the old one's place in an audit trail</td></tr>
+  <tr><td><strong>Expiry as well as revocation</strong></td><td>Revocation needs somebody to notice. The returned laptop, the contractor's tablet, the demo phone at a conference — nobody revokes those, because nothing happens to remind them to. An expiry is the one control that still works when no one is watching, which is exactly when it is needed. It is an absolute wall-clock time, so it is only as good as the server's clock: a clock that jumps backwards past one accepts that credential again, which is why revocation exists too</td></tr>
+  <tr><td><strong><code>renew</code> moves the date, not the secret</strong></td><td>The way an operator discovers an expiry exists is that something stopped working, so <code>renew</code> has to work on a credential that has already lapsed — and without visiting the device, since the only thing wrong was the date. A <em>revoked</em> credential is never renewed back into service: revocation means the secret is out of circulation, usually because the device is, and a date change must not undo that</td></tr>
+  <tr><td><strong><code>rotate</code> moves the secret, not the id</strong></td><td>The answer to a leak. <code>revoke</code> + <code>issue</code> cannot do it, because a revoked id stays spoken for on purpose — so a new secret under a new id would detach the credential from everything written against the old one. <code>rotate</code> keeps the id, scope, device pin, read-only flag and expiry, and the old secret dies the instant it returns</td></tr>
+  <tr><td><strong>The verdict names expiry</strong></td><td>Three outcomes, not two: no match, expired, ok. Every other refusal here is deliberately indistinguishable, but a device told "token rejected" sends somebody looking for a network fault, while one told its credential expired sends somebody to issue a new one. It discloses that the presented secret was once valid — to a party already holding the 32 bytes, and with nothing said about its scope, label or device</td></tr>
+  <tr><td><strong>Compared without an early exit</strong></td><td><code>verify</code> walks every live entry in constant time and does not <code>break</code> on a match. Returning early would make the time taken depend on <em>which</em> credential matched and how far down the list it sat</td></tr>
+</table>
+
+<p>What is still missing, said plainly: <strong>there is no signature on an op.</strong> Attribution is enforced where the connection is (the gate above), which is as far as it can go without per-device signing keys — a <code>--may-forward</code> relay or a realm-token holder can still attribute an op to any device, because transitive replication requires exactly that. An op is therefore as trustworthy as the least trustworthy replica it passed through. Closing it properly means an Ed25519 key per device, public keys carried in the directory, a signature over every op's canonical bytes, and a decision about who vouches for a new device's public key: an op-format change and a trust-bootstrap problem, and it is not in this pass.</p>
+
+<p>Roles are <code>owner</code>, <code>editor</code> and <code>viewer</code>; the strongest found walking up the ancestors wins, so promoting a device at the group level cannot be undercut by a stale viewer row on one room. A viewer may read a room and may not change it. Only an <strong>owner</strong> of the scope a directory row describes may write that row — otherwise membership is a thing devices grant themselves, which is not membership. The realm token bypasses the membership check: it is the operator's credential, it already grants everything, and something has to be able to create the first group.</p>
+
+<div class="warn"><strong>Turning it on in a realm with no directory locks every scoped token out at once.</strong> That is why it is off by default, and why <code>serve --require-membership</code> prints a warning when no group exists yet. Create the structure, grant the devices, then enforce.</div>
+
+<h2>12. Durable streams — consumer groups</h2>
+
+<p>The log was always a partitioned, offset-addressed, checksummed, append-only commit log. What it lacked was the piece that makes such a log safe to read from outside: a <strong>named, durable read position stored inside the realm</strong>.</p>
+
+<p>A device cursor answers "has this replica <em>received</em> the change". A consumer group's offset answers "has this pipeline <em>processed</em> it", and the two are different questions with different owners: a billing job, a webhook relay, a search indexer and an analytics loader each read the whole realm at their own pace and none of them is a replica of it.</p>
+
+<div class="note"><strong>This is the whole of "it does not lose data", and it is not a stronger disk.</strong> A reader that stores its own offset elsewhere has an offset the log knows nothing about — so compaction will happily reclaim records the reader has not seen, the reader will never know, and nothing in the system will ever report it. A committed offset held inside the realm is what lets <code>pruneHorizon</code> refuse. The guarantee is a <em>floor under the thing that deletes</em>.</div>
+
+<table>
+  <tr><th>Property</th><th>How it holds</th></tr>
+  <tr><td>At-least-once delivery</td><td>Records are written out, <em>then</em> committed. A reader that crashes between the two comes back to the same records — a commit that ran first would turn a crash into silent loss</td></tr>
+  <tr><td>Exactly-once application</td><td>The op id <code>(device, dev_seq)</code>. Applying a record twice is recognised and counted, not applied — which is why at-least-once is enough</td></tr>
+  <tr><td>Nothing reclaimed under a reader</td><td><code>pruneHorizon</code> is the minimum over every live device cursor <em>and</em> every live group offset. Merely <em>joining</em> a group pins the horizon at zero, closing the window where a brand-new pipeline's backlog could be compacted away before it had read it</td></tr>
+  <tr><td>Resume without being told</td><td><code>consume</code> with no explicit <code>from</code> resumes at the group's committed offset. A restarted worker needs no state of its own</td></tr>
+  <tr><td>Monotonic commits</td><td>A replayed commit from a restarted worker cannot drag the offset backwards and let a later compaction believe the records in between were delivered. An offset beyond our own log is clamped to it</td></tr>
+  <tr><td>Bounded</td><td>256 groups. Every group holds the horizon down, so an unbounded number of them is an unbounded hold on the disk — the same reason <code>max_devices</code> exists</td></tr>
+  <tr><td>Retiring, not deleting</td><td><code>hkm sync retire &lt;group&gt;</code> releases the hold and keeps the record of where the pipeline stopped, which is the first thing anyone asks after a backlog was reclaimed</td></tr>
+</table>
+
+<p><strong>A consumer group needs the realm token, and that is not an oversight.</strong> Creating one is the power to stop a realm's log ever shrinking. Pipelines are infrastructure an operator runs; devices use <code>pull</code>. A pipeline should also say hello with the all-zero device id — it is a reader of the realm, not a replica of it, and a registered device would pin the horizon on top of the group's own offset and never move.</p>
+
+<pre>
+  $ hkm sync consume 127.0.0.1:9911 --group billing --token $SECRET --follow
+  {"device":"f1282dcbe97320ea","seq":34,…,"partition":"acme.clinic.waiting",…}
+  {"device":"f1282dcbe97320ea","seq":35,…,"kind":"inc","path":"visits","value":3}
+  …
+
+  $ hkm sync consumers
+    billing          offset 31 of 37 · 6 behind
+    search           offset 37 of 37 · 0 behind
+    prune horizon    31
+    compaction will not reclaim past the slowest live group — that is the point of them
+</pre>
+
+<div class="warn"><strong>What this is not.</strong> There is no broker, no replication factor, no leader election and no partition rebalancing. It is one process with one log and one committed offset per named reader. Durability against a failed disk comes from <code>hkm sync watch --follow</code> against a cloned realm on another machine — a whole second durable log — not from anything inside this process. Say "a commit log with consumer groups", not "Kafka".</div>
+
+<h2>13. Scaling, supervision and observability</h2>
+
+<table>
+  <tr><th>Dimension</th><th>How it scales</th></tr>
+  <tr><td>Devices per realm</td><td>Up to the connection ceiling (512, configurable). Each connection is one task and one small buffer set</td></tr>
+  <tr><td>Realms per host</td><td>Linearly — one process each, a few MB resident when idle. This is the intended axis of growth</td></tr>
+  <tr><td>Rooms per realm</td><td>Free: a room is a prefix on an op, not an object with a cost. A pull filtered to a room is a scan of the log's index, so many small rooms read as fast as one large one. A <em>connection</em> may declare 32 for presence</td></tr>
+  <tr><td>Consumer groups per realm</td><td>256, each one line of JSON. Their cost is not CPU but compaction: the lowest live offset is a floor under pruning</td></tr>
+  <tr><td>Writes per realm</td><td>One mutex, one append, one fsync per batch. A pushed batch of 1,000 ops is one disk flush</td></tr>
+  <tr><td>Data per realm</td><td>Bounded: the whole log is held in memory, 512 MiB by default. Compaction is what keeps it there</td></tr>
+  <tr><td>Horizontally, one realm across hosts</td><td><strong>Not supported.</strong> Shard by realm/tenant; a pull-only replica covers read fan-out</td></tr>
+</table>
+
+<h4>The numbers to monitor</h4>
+<table>
+  <tr><td><code>ops</code>, <code>log bytes</code></td><td>From <code>hkm sync stat</code>. Alert at 50% of the ceiling. A hot counter is the realistic path there</td></tr>
+  <tr><td><code>cursor</code></td><td>Should advance. A flat cursor on a realm that should be busy means writes are not arriving</td></tr>
+  <tr><td><code>prune horizon</code></td><td>A horizon stuck at zero means compaction can never reclaim anything — usually one dead device that never acked</td></tr>
+  <tr><td>oldest <code>last_seen</code></td><td>Across non-forgotten devices. A device unseen for months is a decision waiting to be made (<code>hkm sync forget</code>)</td></tr>
+  <tr><td><code>worst consumer lag</code></td><td>From <code>hkm sync consumers</code>. A group whose lag grows without bound is a pipeline that has stopped committing — and because a live group's offset is a floor under compaction, it pins the horizon too. <code>hkm sync retire</code> is the deliberate answer</td></tr>
+  <tr><td><code>scopes</code></td><td>The number of distinct <code>group.project.room</code> paths carrying data. A realm that was one scope and is now thousands is usually a client putting an id where a room name belongs</td></tr>
+</table>
+<p>Alert on error <em>codes</em> rather than exit status alone (§7), keep <code>hkm sync verify</code> on a weekly schedule, and treat a torn tail and a chain failure as different events — one is every power cut, the other is the only one worth paging for.</p>
+
+<h2 class="page-break">14. Performance characteristics and ceilings</h2>
+
+<table>
+  <tr><th>Operation</th><th>Cost</th><th>Note</th></tr>
+  <tr><td>local write</td><td>O(1) append + one fsync</td><td>Validation and the HLC tick are microseconds</td></tr>
+  <tr><td>pushed batch of <em>n</em> ops</td><td>O(n) + <strong>one</strong> fsync</td><td>Was one fsync per op before this review — same crash semantics, N−1 fewer flushes</td></tr>
+  <tr><td>pull after cursor</td><td>O(log n + k)</td><td>Binary search over the sequence index, then k matching ops. Was O(n) per poll</td></tr>
+  <tr><td>long poll, nothing new</td><td>O(1) per interval</td><td>A generation counter, not a re-scan. Was O(n) every 50 ms per waiting device</td></tr>
+  <tr><td>document read</td><td>O(total ops) to select + O(d log d) to fold</td><td><strong>Known cost:</strong> there is no per-document index; see the backlog</td></tr>
+  <tr><td>realm open</td><td>O(n) — every record's CRC and chain</td><td>This is also the integrity check, so it is not wasted work</td></tr>
+  <tr><td>compaction</td><td>O(n) + a full materialise before and after</td><td>The self-check is the expensive half, and is the point</td></tr>
+</table>
+
+<table>
+  <tr><th>Ceiling</th><th>Value</th><th>Lower it if…</th></tr>
+  <tr><td>log file</td><td>512 MiB</td><td>the host is small — the whole log is resident</td></tr>
+  <tr><td>value</td><td>1 MiB</td><td>always, if ops carry only fields (media belongs behind a URL)</td></tr>
+  <tr><td>protocol line / reassembled message</td><td>8 MiB</td><td>your devices never send large batches</td></tr>
+  <tr><td>WebSocket frame</td><td>16 MiB</td><td>as above</td></tr>
+  <tr><td>ops per batch</td><td>1,000</td><td>rarely; it bounds one fsync's worth of work</td></tr>
+  <tr><td>connections</td><td>512</td><td>to protect a small host; each one is cheap</td></tr>
+  <tr><td>long poll hold</td><td>50 s</td><td>your proxy's idle timeout is under 60 s</td></tr>
+  <tr><td>clock drift accepted</td><td>5 minutes</td><td>never raise it: one op from the year 3000 wins every conflict for ever</td></tr>
+  <tr><td>HTTP request head / body</td><td>64 KiB / 8 MiB</td><td>the bridge faces the internet directly rather than a proxy you control</td></tr>
+  <tr><td>scope depth</td><td>4 segments</td><td>never; <code>group.project.room.sub-room</code> is the whole grammar and a deeper tree means the room name is carrying data</td></tr>
+  <tr><td>rooms per connection (<code>join</code>)</td><td>32</td><td>rarely — it is what keeps the presence registry allocation-free</td></tr>
+  <tr><td>consumer groups per realm</td><td>256</td><td>rarely; retire the ones that have stopped reading instead</td></tr>
+</table>
+<h2>15. Findings from this review, and the backlog</h2>
+
+<p>This section is the record of a line-by-line review of the engine, including what was measured rather than reasoned. <span class="tag fixed">fixed</span> items are in the tree and covered by the suite (161 tests in the engine itself, all passing); <span class="tag open">open</span> items are proposals with their rationale, deliberately not implemented in this pass.</p>
+
+<h3>15.1 Memory — what was actually leaking</h3>
+
+<table>
+  <tr><th>#</th><th>Finding</th><th>Consequence</th><th>State</th></tr>
+  <tr>
+    <td>1</td>
+    <td><strong>The server ran on the per-command arena.</strong> <code>ArenaAllocator.free</code> is a no-op for all but the most recent allocation, so every <code>free</code> in the server, store and log was discarded</td>
+    <td><strong>Measured:</strong> 2.4 MB → 328 MB after 60 connections carrying one 4 MiB message each, never reclaimed. Unbounded: RSS tracked total work done, so the process was a scheduled OOM</td>
+    <td><span class="tag fixed">fixed</span><br><code>memory.LongLived</code></td>
+  </tr>
+  <tr>
+    <td>2</td>
+    <td><strong>Per-connection buffers kept their high-water mark</strong> for the life of the connection</td>
+    <td>One 8 MiB push on a device that then idles for a day costs 8 MiB for the day, per connection</td>
+    <td><span class="tag fixed">fixed</span><br>trim above 256 KiB</td>
+  </tr>
+  <tr>
+    <td>3</td>
+    <td><strong>A fragmented WebSocket message had no ceiling.</strong> A single frame was capped; a run of continuation frames was not</td>
+    <td>One client could make the server buffer without limit — remote memory exhaustion, no authentication needed beyond the token</td>
+    <td><span class="tag fixed">fixed</span><br>8 MiB, close 1009</td>
+  </tr>
+  <tr>
+    <td>4</td>
+    <td><strong><code>Client.last_error</code> was allocated on every refusal and never freed.</strong> Six tests worked around it by calling <code>free</code> by hand, which is the tell: the field had no owner</td>
+    <td>One leaked message per refusal. Invisible in a CLI that exits; a steady bleed in a device runtime retrying a rejected token every 30 s</td>
+    <td><span class="tag fixed">fixed</span><br>owned, freed in <code>close</code></td>
+  </tr>
+  <tr>
+    <td>5</td>
+    <td><strong><code>SyncReport</code>'s two error strings had no owner either</strong></td>
+    <td>One short string per failed sync; the CLI leaked them on every run that reported a rejection</td>
+    <td><span class="tag fixed">fixed</span><br><code>SyncReport.deinit</code></td>
+  </tr>
+  <tr>
+    <td>6</td>
+    <td><strong>Latent use-after-free:</strong> the connection kept the <code>hello</code> device name as a slice into the per-message arena, which is reset the moment that message is answered</td>
+    <td>Not reachable today — a guard in <code>Store.ack</code> ("only set a name that is still empty") happens to stop the read. One reasonable change to that guard turns it into recycled bytes written into <code>devices.json</code>, and an unparseable <code>devices.json</code> is a lost set of ack cursors</td>
+    <td><span class="tag fixed">fixed</span><br>inline 128-byte copy</td>
+  </tr>
+</table>
+
+<div class="note"><strong>Why the test suite did not catch any of these.</strong> Every test allocates from <code>std.testing.allocator</code>, which <em>does</em> detect leaks — and did, which is why six call sites had hand-written <code>free</code>s working around finding 4. But no test runs the <code>serve</code> command, and the command is where the arena was chosen; the engine's own tests construct a <code>Server</code> directly with a real allocator. A leak that lives in the wiring rather than in the library is invisible to a library test. The lesson is in finding 11 below.</div>
+
+<h3>15.2 Durability and correctness</h3>
+
+<table>
+  <tr><th>#</th><th>Finding</th><th>Consequence</th><th>State</th></tr>
+  <tr>
+    <td>7</td>
+    <td><strong>Metadata writes were atomic but not durable.</strong> <code>realm.json</code>, <code>devices.json</code> and <code>peers.json</code> were written to a temp file and renamed, with no <code>fsync</code> between</td>
+    <td>A crash can leave the rename durable while the bytes are not: the realm comes back with an empty <code>devices.json</code>, the ack cursors are gone, and compaction then prunes ops a device still needed — silent loss, a week later, on one phone</td>
+    <td><span class="tag fixed">fixed</span><br>fsync, then rename</td>
+  </tr>
+  <tr>
+    <td>8</td>
+    <td><strong>A pushed batch fsynced once per op</strong>, despite a comment in the same function claiming one flush for the batch. <code>Log.appendBatch</code> was not the path a push took — and its own flush guard turned out to be wrong on a partial failure, so it was fixed rather than deleted</td>
+    <td>501 disk flushes for a 500-op push, with identical crash semantics to one (an interrupted batch leaves a prefix plus a torn tail, which recovery already handles). Not measurable on APFS, where <code>fsync</code> is cheap; it is the difference on ext4/XFS and on network storage</td>
+    <td><span class="tag fixed">fixed</span><br>one per batch</td>
+  </tr>
+  <tr>
+    <td>9</td>
+    <td><strong>Every pull scanned the log from record zero</strong> to find the cursor position</td>
+    <td>A device polling a 200k-op realm every 50 ms scanned 200k entries each time, per connection. Entries are sorted by sequence, so the scan was never necessary</td>
+    <td><span class="tag fixed">fixed</span><br>binary search</td>
+  </tr>
+  <tr>
+    <td>10</td>
+    <td><strong><code>change_generation</code> was written in three places and read in none.</strong> The module header described a long poll that waits on it; the implementation re-scanned the log every poll interval instead</td>
+    <td>The long poll's whole purpose is to be cheap while waiting, and it was the most expensive thing the server did. 512 waiting devices × 20 scans a second × the log length</td>
+    <td><span class="tag fixed">fixed</span><br>poll reads the counter</td>
+  </tr>
+  <tr>
+    <td>11</td>
+    <td><strong>A test gap, found the hard way.</strong> No test sent a message larger than the per-connection buffer ceiling, so the first version of fix 2 — which called <code>shrinkAndFree</code> with a capacity where it wanted a length — passed all 293 tests and then killed the server on the first large push, in the measurement run</td>
+    <td>This is the codebase's documented failure mode: a coherent but false belief about something the code calls, invisible to a compiler and to a suite that never exercises the branch</td>
+    <td><span class="tag fixed">fixed</span><br>+1 test; 303 total now</td>
+  </tr>
+</table>
+
+<h3>15.3 The production-readiness pass — every one reproduced against a live server</h3>
+
+<p>A second pass asked one question: <em>is this ready for production?</em> The answer was no. Each finding below was <strong>reproduced against a running <code>--release=safe</code> server</strong> before it was fixed, and each has a regression test now. All 294 tests passed throughout the period in which every one of them was exploitable, which is the most useful sentence in this document.</p>
+
+<table>
+  <tr><th>#</th><th>Finding</th><th>Reproduced</th><th>State</th></tr>
+  <tr>
+    <td>12</td>
+    <td><strong>One JSON line killed the process, before authentication.</strong> <code>parseOp</code> did <code>@intCast</code> on the wire's <code>ctr</code> field with no range check, and <code>dispatch</code> parses a line <em>before</em> it checks the auth state</td>
+    <td><code>{"t":"push","ops":[{…,"ctr":-1,…}]}</code> on an unauthenticated socket → <code>panic: integer does not fit in destination type</code>. Every connected device's sync died with it. <code>"proto":-1</code> did the same</td>
+    <td><span class="tag fixed">fixed</span><br>range-checked <code>u32Or</code></td>
+  </tr>
+  <tr>
+    <td>13</td>
+    <td><strong>A second crash past the token.</strong> <code>Clock.observe</code> did <code>remote.counter + 1</code> on an attacker-supplied u32; nothing bounded the counter, not the decoder and not <code>validate</code></td>
+    <td><code>"ctr":4294967295</code> with a wall inside the drift ceiling → <code>panic: integer overflow</code> in <code>applyRemote</code></td>
+    <td><span class="tag fixed">fixed</span><br><code>hlc.max_counter</code>, saturating adds</td>
+  </tr>
+  <tr>
+    <td>14</td>
+    <td><strong>512 silent sockets locked the realm, pre-auth.</strong> Connections are counted at <code>accept</code> and <code>fill()</code> blocked for ever</td>
+    <td>512 connections, <strong>zero bytes sent</strong>, no token — and a correctly-tokened device got <code>refusing connection: at the 512-connection ceiling</code>, indefinitely</td>
+    <td><span class="tag fixed">fixed</span><br>idle 120 s, handshake 10 s</td>
+  </tr>
+  <tr>
+    <td>15</td>
+    <td><strong>Two writers destroyed each other's acknowledged writes.</strong> Nothing locked a realm directory</td>
+    <td>Two <code>serve</code> processes on one directory both answered <code>{"accepted":1,…}</code>; one op was on disk. Worse with the documented CLI: <code>hkm sync set</code> during a live server printed <code>✓ set … → seq 4</code>, exit 0, and that write was gone</td>
+    <td><span class="tag fixed">fixed</span><br>exclusive lock, <code>RealmBusy</code></td>
+  </tr>
+  <tr>
+    <td>16</td>
+    <td><strong>One flipped byte destroyed the history behind it.</strong> <code>parse</code> could not tell mid-file corruption from a torn tail, and an appendable open truncated to the good prefix</td>
+    <td>One byte flipped inside record 5 of a 60-op realm; one ordinary <code>set</code> took the log from 5,534 to 485 bytes — <strong>60 documents to 5</strong>, no warning, exit 0. <code>stat</code> called it <em>"a torn tail — this replica died mid-append"</em></td>
+    <td><span class="tag fixed">fixed</span><br>refuses; <code>verify --repair</code></td>
+  </tr>
+  <tr>
+    <td>17</td>
+    <td><strong>Partitions were not a boundary of any kind.</strong> <code>fold</code> and <code>collectDoc</code> keyed a document on <code>(collection, doc)</code>, and the <code>doc</code> message had no partition field at all</td>
+    <td>A pull scoped to <code>tenantA</code> returned only tenantA's op — then <code>{"t":"doc","collection":"patients","doc":"p1"}</code> on the same connection returned <strong>tenantB's secret</strong>. The two tenants' documents also folded into each other, so the later writer won for both</td>
+    <td><span class="tag fixed">fixed</span><br>identity is <code>(partition, collection, doc)</code></td>
+  </tr>
+  <tr>
+    <td>18</td>
+    <td><strong>…and scoping the fold is still not access control</strong>, because the client chooses the partition it names</td>
+    <td>Correctness alone left any token holder able to ask for any partition</td>
+    <td><span class="tag fixed">fixed</span><br><code>--partition-token</code></td>
+  </tr>
+  <tr>
+    <td>19</td>
+    <td><strong>Any web page could take over a loopback realm.</strong> No <code>Origin</code> validation, and a loopback bind needs no token by design. WebSocket ignores the same-origin policy</td>
+    <td>A handshake carrying <code>Origin: https://evil.example.com</code> was answered <code>101 Switching Protocols</code>, became a replica, and read the data</td>
+    <td><span class="tag fixed">fixed</span><br>origin allow-list, <code>--origin</code></td>
+  </tr>
+</table>
+
+<div class="note"><strong>Also fixed in the same pass.</strong> Compaction read <code>self.log.options</code> <em>after</em> <code>close()</code> — which ends with <code>self.* = undefined</code>, a real 0xAA fill in a safe build — so <code>max_bytes</code> came back as 12 exabytes and the 512 MiB ceiling silently stopped existing. An unrecognised <code>--flag</code> fell through to the positional list, so <code>--tcp &lt;addr&gt;</code> left the server on the default port and a mistyped <code>--tokn</code> started one with no authentication. A failed <code>open</code> leaked the realm name and the store's own allocations — found by the new tests, and it predated the pass. A rename was flushed without its <strong>directory</strong>, which is what makes a rename durable. And <code>fill()</code> reported every read error as a clean disconnect.</div>
+
+<h4>What the index and the compaction rewrite bought</h4>
+<p class="small">Same realm for both columns, built with the old binary and copied, so the two are byte-identical. The ratios growing with size is the point: both paths were quadratic in the number of documents and are now linear.</p>
+<table>
+  <tr><th>Operation</th><th>Before</th><th>After</th><th></th></tr>
+  <tr><td><code>ls c</code> — 6,000 ops / 1,000 docs</td><td>0.09 s</td><td>0.01 s</td><td>9×</td></tr>
+  <tr><td><code>ls c</code> — 30,000 ops / 5,000 docs</td><td>1.98 s</td><td>0.06 s</td><td><strong>36×</strong></td></tr>
+  <tr><td><code>compact</code> — 6,000 ops / 1,000 docs</td><td>0.33 s</td><td>0.08 s</td><td>4×</td></tr>
+  <tr><td><code>compact</code> — 30,000 ops / 5,000 docs</td><td>3.26 s</td><td>0.19 s</td><td><strong>17×</strong></td></tr>
+  <tr><td>idle RSS — 30,000 ops</td><td>9.7 MB</td><td>11.6 MB</td><td>+1.9 MB (≈64 B/op)</td></tr>
+</table>
+
+<h3>15.4 The encryption pass — at rest, expiry, attribution</h3>
+
+<p>A third pass closed the three things §15.3 had left on the "does not promise" list: the log was plain bytes on disk, a credential had no end date, and an op's authorship was whatever the pusher said it was. Two of the findings below are defects in the new work. The other four are defects the new work <em>exposed</em> in code that was already there and already passing, which is the half worth reading.</p>
+
+<table>
+  <tr><th>#</th><th>Finding</th><th>How it surfaced</th><th>State</th></tr>
+  <tr>
+    <td>20</td>
+    <td><strong>A nonce derived from a record's offset would have been reused.</strong> The first design saved 24 bytes per record by deriving the nonce from the record's byte offset — unique in an append-only file, and unsafe <em>in this file</em></td>
+    <td>The reason is three files away: torn-tail repair <strong>truncates</strong> the log, so the next append lands at an offset a discarded record already occupied. Same key, same nonce, two plaintexts — reachable by a power cut followed by a write</td>
+    <td><span class="tag fixed">fixed</span><br>random 24-byte nonce per record; the reasoning sits in <code>vault.zig</code>'s header for whoever wants those bytes back</td>
+  </tr>
+  <tr>
+    <td>21</td>
+    <td><strong>The log ceiling measured the wrong number.</strong> The ceiling exists so a log cannot outgrow what the open path will read back. An encrypted record costs 44 bytes more on disk than in memory, and the check counted the in-memory image</td>
+    <td>An append could be <em>accepted</em> and leave a file past its own limit, which the next open refuses with <code>LogTooLarge</code>. An accepted write that produces a realm which will not reopen is the worst shape this can take</td>
+    <td><span class="tag fixed">fixed</span><br>counts disk bytes; <code>stat</code>, <code>logPressure</code> and the compaction report moved onto the same number</td>
+  </tr>
+  <tr>
+    <td>22</td>
+    <td><strong>Compaction would have silently decrypted the realm.</strong> <code>compact</code> builds a fresh log beside the original and renames it over the top, passing an explicit set of options — and the key was not among them</td>
+    <td>Nothing about the result looks wrong: the realm keeps working, every op is intact, and it is now readable by anyone who can read the directory. No error, no warning, no changed behaviour</td>
+    <td><span class="tag fixed">fixed</span><br>key captured with the options; a test asserts the file's magic after compaction</td>
+  </tr>
+  <tr>
+    <td>23</td>
+    <td><strong><code>cmdCred</code> and <code>cmdBackup</code> had never been compiled.</strong> Both were reported "typechecked" by the previous pass on the strength of <code>zig test</code> over a root that imports the module</td>
+    <td>Zig analyses a function only when something <em>reaches</em> it, and no test called either. Linking a real executable for the first time produced a type error in <code>cmdCred</code> — an ignored <code>Stat</code> return — that would have broken <code>zig build</code></td>
+    <td><span class="tag fixed">fixed</span><br>second instance of this trap in this codebase; see the note under §2</td>
+  </tr>
+  <tr>
+    <td>24</td>
+    <td><strong><code>key set</code> opened the realm with the key it was about to write.</strong> One <code>Secret</code> was threaded to every verb — right for every verb but this one, which has <em>two</em> keys</td>
+    <td>It failed with <em>"a key was given, but this realm is NOT encrypted"</em> — correctly and uselessly. Found by running the command; the type system had nothing to say, because both ends are the same type</td>
+    <td><span class="tag fixed">fixed</span><br><code>current</code> and <code>target</code> separated: <code>set</code> is none→key, <code>rotate</code> key→key, <code>clear</code> key→none</td>
+  </tr>
+  <tr>
+    <td>25</td>
+    <td><strong>An authenticated connection could push ops attributed to any device.</strong> An op's identity is <code>(device, dev_seq)</code>, and the pusher chose both</td>
+    <td>Forged authorship is the obvious half. The worse half: writing in another device's name <strong>burns sequence numbers</strong> that device's own writes are later de-duplicated against and dropped as "already seen" — while that device is told each write landed and clears its outbox. A silent, permanent, one-sided loss available to any authenticated caller</td>
+    <td><span class="tag fixed">fixed</span><br><code>not_your_op</code>; binds a credential (which has a device identity) and exempts the realm and partition tokens (which do not), so transitive replication still works</td>
+  </tr>
+</table>
+
+<div class="note"><strong>Also fixed in the same pass.</strong> <strong>An expiry was checked only at the handshake</strong> — which is no expiry at all for the transport that matters, since a WebSocket says hello once and may then stay up for days: a device whose access had been withdrawn kept it by not reconnecting, and that is precisely the device that would not reconnect. The check moved into <code>refusalFor</code>, per operation, and covers reads as well as writes. <code>--expires-in 7d</code>, listed a second later, said <strong>"6d left"</strong> — truncating division, in a field whose whole job is "is this about to stop working"; it rounds now. A bad flag <em>value</em> was reported as an unknown <em>option</em>: <code>--expires-in 30x</code> printed "unknown option: --expires-in". <code>key new</code> now refuses to overwrite an existing key file and writes <code>0600</code> <em>before</em> the bytes, so the file never exists — even for an instant — with the mode the umask would have given it. And there is deliberately <strong>no <code>--passphrase &lt;value&gt;</code> flag</strong>: that is the shell history and <code>ps</code> output for every user on the machine. The ways in are a key file, a passphrase file, or the <em>name</em> of an environment variable; naming two at once is an error rather than a precedence rule, because a realm written under the wrong one of two keys is a realm nobody can open, and nothing would say so until the next restart.</div>
+
+<div class="note"><strong>Three more, found by driving the finished build rather than reading it.</strong> A readiness pass linked a real binary and ran the verbs against a live realm. <strong>Two hints named flags that do not exist</strong> — "no such key file" offered <code>key new --out realm.key</code> when <code>key new</code> takes a positional path, and the backup report ended with <code>hkm sync verify --dir &lt;dest&gt;</code>, which on an encrypted backup fails with <code>KeyRequired</code>: the first command an operator runs on a fresh backup, printed by the command whose job is to prevent "my backup will not open". <strong>A failed rewrite crashed on the way out</strong>: <code>rekey</code> and <code>compact</code> close the live log before the rename, and <code>Log.close</code> ends with <code>self.* = undefined</code>, so a failed rename or reopen returned an error to a caller whose <code>defer store.close()</code> then closed 0xAA garbage — with the data already safe on disk. A <code>log_live</code> flag now marks that window, and the regression test aborts with SIGABRT when the guard is removed. <strong>And replication is not encryption</strong>: <code>clone</code> of an encrypted realm writes a <em>cleartext</em> replica unless the clone is given a key of its own — correct, since a key belongs to one file and not to the protocol, but an operator who encrypts a server and clones it to a dozen handsets is encrypted at rest on one machine out of thirteen. Verified live: the clone's oplog begins <code>HKMSYNCL</code>. Now stated in the production rules, with the limit of <code>--passphrase-env</code> beside it (on Linux <code>/proc/&lt;pid&gt;/environ</code> is readable by the same user and by root).</div>
+
+<h3>15.5 Backlog — proposals, with the reasoning</h3>
+
+<table>
+  <tr><th>#</th><th>Proposal</th><th>Why it matters</th><th>Shape of the work</th></tr>
+  <tr>
+    <td>A</td>
+    <td><strong>Fold counter deltas during compaction</strong> <span class="tag open">open</span></td>
+    <td><strong>Measured:</strong> 200 <code>inc</code> ops survived <code>compact --prune --keep 0</code> unchanged — correctly, since every delta contributes to the sum. A hot counter is therefore the realistic path to the 512&nbsp;MiB ceiling, and no amount of compaction helps</td>
+    <td>Addition is associative, so a run of one device's deltas with no <code>set</code>/<code>del</code> ordered between them collapses into one synthetic delta below the prune horizon. The existing before/after self-check already proves such a rewrite preserves every document</td>
+  </tr>
+  <tr>
+    <td>B</td>
+    <td><strong>Index devices by id; segment the log buffer</strong> <span class="tag open">open</span></td>
+    <td><code>deviceSlot</code> is a linear scan — fine for tens of devices, not thousands, so a 500-op push on a crowded realm is millions of comparisons under the one lock. The log is also one contiguous <code>ArrayList</code>, so a 512&nbsp;MiB realm needs up to ~1&nbsp;GiB transiently while it doubles, and the open path reads the whole file into one allocation</td>
+    <td>A hash map for the device table, and a segmented buffer or an mmap for the log, so neither the open path nor a growth needs one allocation the size of the whole realm. The second also removes the realloc-copy pause on a large realm</td>
+  </tr>
+  <tr>
+    <td>C</td>
+    <td><strong>Signed ops</strong> <span class="tag fixed">credentials + attribution done</span> <span class="tag open">signing open</span></td>
+    <td><strong>Done:</strong> per-device credentials exist (§11.3) — one revocable secret per device, with its own scope, an optional read-only flag, an optional expiry, and optional pinning to a device id, re-read so a revoke lands on a running server. Attribution is enforced too: a credential pinned to a device may only author ops in that device's name (<code>not_your_op</code>), with <code>--may-forward</code> for a relay. <strong>Still open:</strong> cryptographic <em>proof</em> of authorship. The gate binds the connection, so the server vouches for the author; the op itself carries no signature, and a replica that trusts a peer's file rather than a peer's socket still trusts the author field</td>
+    <td>An optional per-op signature verified before apply, keyed per device. It must stay optional and producer-first, exactly like the kernel's queue signing: turn it on in the writers before the reader, or every op is rejected as unsigned. The credential store is now the natural place to keep the public half</td>
+  </tr>
+  <tr>
+    <td>D</td>
+    <td><strong>A <code>stats</code> protocol message</strong> <span class="tag open">open</span></td>
+    <td>Monitoring means scraping the CLI on the same host. A sidecar or a Prometheus exporter cannot ask the running process anything, and <code>GET /healthz</code> answers only that the process is listening</td>
+    <td>An anonymous-safe message returning the numbers of §13. Cheap, read-only, and it makes the health check meaningful rather than a TCP connect</td>
+  </tr>
+  <tr>
+    <td>E</td>
+    <td><strong>Ship the HTTP bridge</strong> <span class="tag fixed">fixed</span></td>
+    <td>It was a 150-line sketch in the document, which every integrator would otherwise have written once, differently, each time getting the scope-from-identity rule wrong in their own way</td>
+    <td><strong>Done:</strong> the bridge is in the server on the same port (§8.4), on by default and switchable off with <code>serve --no-http</code>. The scope rule is enforced by the same six gates as every other transport, so there is no second authorisation story to get wrong</td>
+  </tr>
+  <tr>
+    <td>F</td>
+    <td><strong>An OOM window in <code>Log.append</code></strong> <span class="tag open">open</span></td>
+    <td>If the index insert fails <em>after</em> the record reached the disk, the in-memory state rolls back while the bytes stay. It self-heals — the next append overwrites them and reopening treats the remainder as a torn tail — but the window is real and only an allocation failure opens it</td>
+    <td>Reserve index and entry capacity before the write, so the only fallible step left is the write itself</td>
+  </tr>
+</table>
+
+<div class="good"><strong>What held up well under review.</strong> The merge layer is order-independent and proves it with shuffled folds rather than examples. The log's framing, CRC and hash chain do what the header claims, including distinguishing a torn tail from tampering — a distinction most local stores cannot make at all. Compaction verifying its own output before adopting it is the kind of guard that is usually left out, and the two independent prune guards (horizon <em>and</em> retention) are what stop a single-replica realm from erasing its own history. The ops-as-offsets decision in <code>log.zig</code> prevents a whole class of dangling-slice bugs, and the file says so, including that it was the second attempt.</div>
+
+<p class="small" style="margin-top:14pt">Engine reference: <code>tools/docs/hkm-sync.md</code> · Production rules: <code>tools/docs/hkm-sync-production-rules.md</code> · This backlog in plain text: <code>tools/docs/hkm-sync-engineering-notes.md</code> · CLI reference: <code>tools/docs/hkm-cli-usage.md</code></p>
+
+</body>
+</html>

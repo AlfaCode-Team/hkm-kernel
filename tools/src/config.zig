@@ -256,26 +256,19 @@ fn runCheck(allocator: std.mem.Allocator, io: Io, env: *EnvMap) !u8 {
 
 /// Resolve (and create + seed) the persistent userdata directory that holds the
 /// registry files. Order: existing HKM_USERDATA_DIR → XDG_DATA_HOME/hkm →
-/// HOME/.local/share/hkm. Seeds projects.json ({}) and platform.json (copied
+/// %LOCALAPPDATA%\HKM\data on Windows → HOME/.local/share/hkm. Seeds projects.json ({}) and platform.json (copied
 /// from the kernel default) when absent. Returns the dir, or null if unresolvable.
 fn ensureUserdata(allocator: std.mem.Allocator, io: Io, env: *EnvMap, home: []const u8) !?[]const u8 {
     const dir: []const u8 = blk: {
         if (env.get("HKM_USERDATA_DIR")) |d| {
             if (d.len > 0) break :blk try allocator.dupe(u8, d);
         }
-        if (env.get("XDG_DATA_HOME")) |x| {
-            if (x.len > 0) break :blk try std.fs.path.join(allocator, &.{ x, "hkm" });
-        }
-        // install_scope.homeDir, not env HOME: under `sudo` HOME is root's, so
-        // this pinned root's ~/.local/share/hkm into the INVOKING user's
-        // config.env — the file userconfig.path() already resolves through
-        // SUDO_USER. The two disagreed, and the half that wins is the one that
-        // gets written, so `sudo hkm-config check` left every later plain
-        // `hkm` run pointed at a registry under /root (or /var/root) it cannot
-        // even read.
-        if (install_scope.homeDir(allocator, env)) |h| {
-            if (h.len > 0) break :blk try std.fs.path.join(allocator, &.{ h, ".local", "share", "hkm" });
-        }
+        // userconfig.defaultDataDir resolves through install_scope.homeDir,
+        // not env HOME: under `sudo` HOME is root's, so this used to pin
+        // root's ~/.local/share/hkm into the INVOKING user's config.env - the
+        // file userconfig.path() already resolves through SUDO_USER. On
+        // Windows it is %LOCALAPPDATA%\HKM\data.
+        if (userconfig.defaultDataDir(allocator, env)) |d| break :blk d;
         return null;
     };
 
