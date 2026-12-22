@@ -109,4 +109,27 @@ test {
     _ = creds;
     _ = server;
     _ = client;
+
+    // Referenced for their tests ONLY, not re-exported above.
+    //
+    // These eight were reachable from no aggregator, so their 187 test blocks
+    // never ran: `zig build test` reported a green suite that had not compiled
+    // them. ci/check-test-manifest.sh did not catch it either, because it
+    // treats a directory as covered once its root.zig is named in
+    // src/tests.zig, and nothing checked that this file names its neighbours.
+    //
+    // capi.zig is the one that mattered most: its "every exported function in
+    // this file is declared in the header" test reads include/hkmsync.h and is
+    // the only thing keeping the C ABI and its implementation in step.
+    //
+    // Imported here rather than re-exported, because capi.zig carries `export
+    // fn` symbols that have no business in every binary that imports this file.
+    _ = @import("blob.zig");
+    _ = @import("capi.zig");
+    _ = @import("cloud.zig");
+    _ = @import("discovery.zig");
+    _ = @import("edge.zig");
+    _ = @import("notify.zig");
+    _ = @import("query.zig");
+    _ = @import("seq.zig");
 }
