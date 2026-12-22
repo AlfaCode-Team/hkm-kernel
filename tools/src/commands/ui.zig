@@ -652,8 +652,11 @@ test "another surface's edit does not make this one stale" {
     _ = try t.write("frontend/src/shared/theme.css", "body{}");
     _ = try t.write("frontend/src/surfaces/admin/index.tsx", "export default 1");
     _ = try t.write("frontend/src/surfaces/app/index.tsx", "export default 1");
-    // The newest file in the whole tree now belongs to ONE surface.
-    try t.touch("frontend/src/surfaces/app/index.tsx");
+    // The newest file in the whole tree now belongs to ONE surface. Stamped a
+    // second ahead rather than "now", because every file here is written in
+    // the same handful of microseconds and a coarser mtime granularity puts
+    // them on the same value — which is what the strict `<` below asserts away.
+    try t.touchAhead("frontend/src/surfaces/app/index.tsx", 1);
 
     const src = try t.path("frontend/src");
     const app_file = try t.path("frontend/src/surfaces/app/index.tsx");

@@ -92,6 +92,32 @@ pub const Tree = struct {
         try file.setTimestampsNow(self.io);
     }
 
+    /// Stamp `rel` a clear interval AHEAD of whatever was written before it.
+    ///
+    /// `touch` is not enough when a test then asserts one file is strictly
+    /// newer than another. std says why, on `setTimestampsNow`: "the
+    /// granularity that ultimately is stored depends on the combination of
+    /// operating system and file system". Two files written microseconds
+    /// apart can land on one stored mtime, and `a < b` is then false. APFS
+    /// keeps them apart and ext4 in CI did not, which is how such a test can
+    /// pass on a maintainer's Mac for as long as it likes.
+    ///
+    /// Takes the file's own mtime as the base — it was just written, so that
+    /// is close enough to now — and adds `seconds`, which needs no clock.
+    pub fn touchAhead(self: Tree, rel: []const u8, seconds: i96) !void {
+        const p = try self.path(rel);
+        const st = try Dir.cwd().statFile(self.io, p, .{});
+        const when: Io.Timestamp = .{
+            .nanoseconds = st.mtime.nanoseconds + seconds * std.time.ns_per_s,
+        };
+        const file = try Dir.cwd().openFile(self.io, p, .{ .mode = .read_write });
+        defer file.close(self.io);
+        try file.setTimestamps(self.io, .{
+            .access_timestamp = .{ .new = when },
+            .modify_timestamp = .{ .new = when },
+        });
+    }
+
     pub fn deinit(self: *Tree) void {
         // The tree on disk goes first: `root` lives in the arena.
         removeTree(self.io, self.root);
