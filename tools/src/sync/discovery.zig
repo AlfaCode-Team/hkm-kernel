@@ -1217,7 +1217,13 @@ test "a responder binds beside the system responder, announces, and hears itself
     if (!r.joined) return error.SkipZigTest;
 
     const realm: u64 = 0xfeedfacecafebeef;
-    try r.announce(a, .{
+    // Joining the group can succeed on a host that still has no route for it:
+    // a CI virtual machine accepts IP_ADD_MEMBERSHIP and then refuses the
+    // send. That is the same "multicast unavailable" the guards above skip
+    // for, found one step later — so skip for the errors that mean the host
+    // will not carry the packet, and let every other error fail, because this
+    // send is also the thing under test.
+    r.announce(a, .{
         .instance = "selftest",
         .host = "selftest.local",
         .port = 9777,
@@ -1225,7 +1231,14 @@ test "a responder binds beside the system responder, announces, and hears itself
         .device = .{ .raw = 0x1122334455667788 },
         .proto = 1,
         .ipv4 = .{ 127, 0, 0, 1 },
-    });
+    }) catch |err| switch (err) {
+        error.NetworkUnreachable,
+        error.HostUnreachable,
+        error.NetworkDown,
+        error.AddressFamilyUnsupported,
+        => return error.SkipZigTest,
+        else => return err,
+    };
 
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
