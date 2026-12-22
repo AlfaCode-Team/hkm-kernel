@@ -119,3 +119,44 @@ jobs:
           path: |
             ${{ runner.temp }}/msi-*.log
             ${{ runner.temp }}/hkm-kernel-setup-*.log
+
+  # ── Native launcher: RUN the unit suite on each host OS ────────────────────
+  # The build job above only proves the launcher COMPILES for every target. It
+  # cannot prove the tests pass: a cross-compiled test binary cannot run on the
+  # build host, so `zig build test` there would fail at the run step even when
+  # every assertion is sound.
+  #
+  # The sync engine is the reason this job exists. It talks to the filesystem
+  # (fsync, file locks, torn-tail recovery) and to sockets (TCP, unix domain,
+  # poll deadlines), and those are exactly the places where Linux and macOS
+  # differ. A suite that has only ever run on a maintainer's Mac says nothing
+  # about the server that will run on Linux.
+  zig-test:
+    name: Zig tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14]
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - name: Setup Zig (self-hosted pinned toolchain)
+        run: ./tools/ci/setup-zig.sh
+        env:
+          ZIG_DIST_URL: ${{ vars.ZIG_DIST_URL }}
+      # A file missing from src/tests.zig still COMPILES — it just stops being
+      # tested, silently. Cheap to check, and the only way the suite can shrink
+      # without anyone noticing.
+      - name: Check the test manifest covers every source file
+        run: ./tools/ci/check-test-manifest.sh
+      - name: Run the unit suite (native)
+        working-directory: tools
+        run: zig build test
+      # ReleaseSafe keeps the safety checks but changes inlining, allocation
+      # layout and timing — a data race or a dangling slice can pass in Debug
+      # and trap here. Running the suite twice costs a minute and has already
+      # been the cheapest way to catch that class of defect.
+      - name: Run the unit suite (ReleaseSafe)
+        working-directory: tools
+        run: zig build test -Doptimize=ReleaseSafe
