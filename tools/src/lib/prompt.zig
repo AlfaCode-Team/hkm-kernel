@@ -431,6 +431,33 @@ fn drawOptions(items: []const []const u8, cur: usize) void {
     }
 }
 
+/// Ask a question that arrives already formatted, and read one line back.
+///
+/// This is what `modules/hkm-ppkg` asks through: its `report` sink carries an
+/// `ask` member for the same reason it carries `note` and `err` — the package
+/// decides WHAT to ask and the host decides how it looks and where it is read
+/// from. The question comes with its default already in it (`Package name
+/// [acme/x]: `), so there is nothing to render around it.
+///
+/// Null means there is nobody to ask. The caller treats that as "take the
+/// default", so a closed or exhausted stdin ends a run of questions instead of
+/// looping on empty answers.
+pub fn ask(question: []const u8, buf: []u8) ?[]const u8 {
+    const io = out_io orelse return null;
+
+    // The question is a PROMPT, not a result: stderr, so that whatever the
+    // command finally prints to stdout can still be captured on its own. And
+    // not through `diag`, which would wrap it in the gutter and append the
+    // newline that has to come from the person answering.
+    const se = std.Io.File.stderr();
+    se.writeStreamingAll(io, diamond_active ++ "  ") catch {};
+    se.writeStreamingAll(io, question) catch {};
+
+    const line = readLine(io, buf);
+    if (line.len == 0) return null;
+    return std.mem.trim(u8, line, " \t\r\n");
+}
+
 fn readLine(io: Io, buf: []u8) []u8 {
     const n = std.Io.File.stdin().readStreaming(io, &.{buf}) catch return buf[0..0];
     return buf[0..n];

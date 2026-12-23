@@ -312,7 +312,19 @@ fn dispatch(init: std.process.Init.Minimal, mm: *memory.Manager) !u8 {
         // it would make both flags silently do nothing under `hkm ppkg`.
         .quiet = prompt.setQuiet,
         .color = prompt.setColor,
+        // `hkm ppkg init` asks Composer's questions, so the package needs a way
+        // to read an answer. Without this member every one of them would take
+        // its default in silence — which is what `-n` means, not what a person
+        // at a terminal asked for.
+        .ask = prompt.ask,
     });
+
+    // And whether there is anybody to ask: stdin must be a terminal. A
+    // redirected stdin means every question takes its default, which is the
+    // rule Composer follows (Symfony's `isInteractive()`) and therefore the one
+    // a script that already calls `composer init` is relying on. `-n` is
+    // applied on top of this by the package's own command line.
+    ppkg.report.setInteractive(std.Io.File.stdin().isTty(io) catch false);
 
     // Load persistent config (~/.config/hkm/config.env) so values written by
     // `hkm-config` take effect. Real environment variables always win.

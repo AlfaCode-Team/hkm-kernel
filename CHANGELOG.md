@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-23
+
+### Changed
+
+- **`hkm ppkg init` is `composer init`.** The bundled package manager moves to
+  ppkg v0.5.0, where `init` stopped being a one-shot writer — `--name`
+  required, no questions, a refusal to overwrite — and became the command
+  people already have in their fingers: interactive by default, Composer's
+  questions in Composer's order, `--name` and `--author` guessed the way
+  Composer guesses them, the full option set including `--repository`, and the
+  same refusals with the same messages and exit statuses. `-n` takes every
+  default. Checked against `composer init` 2.11.4 both ways — 48
+  non-interactive invocations diffed byte-for-byte, and the guided flow driven
+  through a real pty. See that release's changelog for the whole list and for
+  the two differences kept on purpose.
+
+### Added
+
+- **The launcher can ask a question on the package manager's behalf.**
+  `prompt.ask` in `tools/src/lib/prompt.zig`, wired to `report`'s new `ask`
+  sink member in `main.zig`, so `hkm ppkg init` renders Composer's questions in
+  hkm's own style. Without it every one of them would have taken its default in
+  silence, which is what `-n` means and not what somebody at a terminal asked
+  for. Whether there is anybody to ask is decided by stdin being a TERMINAL —
+  the rule Composer follows, and therefore the one a script that pipes into it
+  is already relying on.
+
 ## [1.23.0] - 2026-12-22
 
 ### Added
