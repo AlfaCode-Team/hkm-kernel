@@ -880,6 +880,15 @@ Scaffolded projects are hardened out of the box:
 
 ---
 
+## Related projects
+
+- [hkm-string](https://github.com/AlfaCode-Team/hkm-string) — PHP's string library in
+  Zig. 141 functions named after the PHP functions they implement, settled against a
+  running PHP 8.6.1 rather than against the manual. Nothing here depends on it; it is
+  for native tooling that has to agree with PHP byte for byte.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
