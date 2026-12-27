@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The launcher honours `--raw`.** `prompt.setPlain` in
+  `tools/src/lib/prompt.zig`, wired to `report`'s new `undecorate` sink member,
+  so `hkm ppkg list --raw` and `hkm ppkg help <cmd> --raw` print the same lines
+  with no gutter, no corners and no colour — what a script capturing them
+  expects, and what Composer's `--raw` gives. Without the member the flag was
+  parsed by the package and then dropped by this host: a flag that silently does
+  nothing.
+- **The sink is now a named function with a test behind it.**
+  `prompt.sink()` replaces the struct literal that was written inline in
+  `main()`, and `test "the launcher's sink covers every field report defines"`
+  fails if any member is left at its no-op default. That is how `--raw` went
+  missing: adding a member to `report.Sink` is not a build error here, and a
+  host that ignores it fails only at runtime, quietly. Verified by mutation —
+  removing `.undecorate` turns the step red.
+
 ## [1.24.0] - 2026-12-23
 
 ### Changed

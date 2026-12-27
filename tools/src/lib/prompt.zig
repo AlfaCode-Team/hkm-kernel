@@ -30,6 +30,10 @@
 
 const std = @import("std");
 const winconsole = @import("winconsole.zig");
+// modules/hkm-ppkg prints nothing on its own: the host hands it a sink.
+// sink() below is that mapping, and it lives here, beside the writers it
+// names, so a field added to report.Sink is answered in one place.
+const ppkg = @import("ppkg");
 const Io = std.Io;
 const EnvMap = std.process.Environ.Map;
 
@@ -54,11 +58,68 @@ var out_cols: ?usize = null;
 /// which is what unit tests and any early-startup failure get.
 /// `-q` / `--quiet` — suppress everything written to stdout.
 var quiet_mode = false;
+/// `--raw`: every writer drops the gutter, the corners and the colour.
+///
+/// The content is unchanged — only the frame goes. `hkm ppkg list --raw` has
+/// to read like Composer's, which no tool draws a box around.
+var plain_mode = false;
 /// `--ansi` / `--no-ansi` — force colour on or off, overriding tty detection.
 var color_choice: ?bool = null;
 
 pub fn setQuiet(on: bool) void {
     quiet_mode = on;
+}
+
+/// `--raw` on (`true`) or off (`false`) — drop the frame, keep every line.
+///
+/// Not the same switch as colour: `--no-ansi` keeps the gutter and removes the
+/// escapes; this removes the gutter. Output already without a gutter (`raw`,
+/// `err`) is untouched, since there is no frame there to drop.
+pub fn setPlain(on: bool) void {
+    plain_mode = on;
+}
+
+/// This tool's renderer, as the package's output sink.
+///
+/// Named rather than written inline at the call site so the test below can see
+/// it. Every field left at its no-op default is output `hkm ppkg` silently
+/// drops — not a build error and not a runtime error. `--raw` was added to the
+/// package with no `.undecorate` here, and the launcher parsed the flag and
+/// then ignored it; that is the failure this pair guards against.
+///
+/// Must be installed AFTER `init`, whose streams these writers close over.
+pub fn sink() ppkg.report.Sink {
+    return .{
+        .intro = intro,
+        .outro = outro,
+        .section = section,
+        .item = item,
+        .note = note,
+        .ok = ok,
+        .muted = muted,
+        .warn = warn,
+        .err = err,
+        .blank = blank,
+        .raw = raw,
+        // `-q` / `--ansi` / `--raw` are parsed by the package's command line
+        // and reach this renderer through here.
+        .quiet = setQuiet,
+        .color = setColor,
+        .undecorate = setPlain,
+        // `hkm ppkg init` asks Composer's questions, so the package needs a way
+        // to read an answer. Without this member every one of them would take
+        // its default in silence — which is what `-n` means, not what a person
+        // at a terminal asked for.
+        .ask = ask,
+    };
+}
+
+test "the launcher's sink covers every field report defines" {
+    const s = sink();
+    const default = (ppkg.report.Sink{});
+    inline for (@typeInfo(ppkg.report.Sink).@"struct".field_names) |name| {
+        try std.testing.expect(@field(s, name) != @field(default, name));
+    }
 }
 
 /// Force colour on (`true`), off (`false`), or return to tty detection (null).
@@ -220,41 +281,51 @@ const corner_bot = green ++ "└" ++ reset;
 
 /// Opening banner: `┌  <title>` then a gutter line.
 pub fn intro(title: []const u8) void {
+    if (plain_mode) return out("{s}\n", .{title});
     out("\n" ++ corner_top ++ "  " ++ bold ++ "{s}" ++ reset ++ "\n" ++ bar ++ "\n", .{title});
 }
 
 /// Closing banner: a gutter line then `└  <message>` in green.
 pub fn outro(message: []const u8) void {
+    if (plain_mode) return out("{s}\n", .{message});
     out(bar ++ "\n" ++ corner_bot ++ "  " ++ green ++ "{s}" ++ reset ++ "\n\n", .{message});
 }
 
 /// A plain line under the gutter.
 pub fn note(line: []const u8) void {
+    if (plain_mode) return out("  {s}\n", .{line});
     out(bar ++ "  {s}\n", .{line});
 }
 
 /// A success note (green check).
 pub fn ok(line: []const u8) void {
+    if (plain_mode) return out("  {s}\n", .{line});
     out(bar ++ "  " ++ green ++ "✓" ++ reset ++ " {s}\n", .{line});
 }
 
 /// An informational/secondary note (dimmed).
 pub fn muted(line: []const u8) void {
+    if (plain_mode) return out("  {s}\n", .{line});
     out(bar ++ "  " ++ gray ++ "{s}" ++ reset ++ "\n", .{line});
 }
 
 /// A warning note (yellow) — stderr: commentary, not the answer.
 pub fn warn(line: []const u8) void {
+    if (plain_mode) return diag("  {s}\n", .{line});
     diag(bar ++ "  " ++ yellow ++ "▲ {s}" ++ reset ++ "\n", .{line});
 }
 
 /// An empty gutter line — vertical spacing inside a help/prompt block.
 pub fn blank() void {
+    if (plain_mode) return out("\n", .{});
     out(bar ++ "\n", .{});
 }
 
 /// A bold section heading under the gutter (e.g. "Usage", "Options").
 pub fn section(title: []const u8) void {
+    // At column 0, where the frame would have indented it: a section heading
+    // that lines up with its own rows is no longer a heading.
+    if (plain_mode) return out("{s}\n", .{title});
     out(bar ++ "  " ++ bold ++ "{s}" ++ reset ++ "\n", .{title});
 }
 
@@ -269,6 +340,14 @@ pub fn item(key: []const u8, desc: []const u8) void {
     // single "→" key (3 bytes) misaligned the row by two. displayWidth() below
     // was already written for table(); item() simply never used it.
     const w = displayWidth(key);
+
+    if (plain_mode) {
+        if (w >= 30) return out("  {s}  {s}\n", .{ key, desc });
+        var plain_pad: [30]u8 = undefined;
+        const gap = plain_pad[0 .. 30 - w];
+        @memset(gap, ' ');
+        return out("  {s}{s}{s}\n", .{ key, gap, desc });
+    }
 
     // A key at or past the column still needs a gap before its description.
     // Without one, every long usage line in `--help` read as one run-on word:

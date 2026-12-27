@@ -295,29 +295,7 @@ fn dispatch(init: std.process.Init.Minimal, mm: *memory.Manager) !u8 {
     // host's stdout has decided the host's interface for it. Hand it this
     // tool's output style so `hkm ppkg` looks like every other hkm command.
     // Must follow prompt.init, whose streams these close over.
-    ppkg.report.use(.{
-        .intro = prompt.intro,
-        .outro = prompt.outro,
-        .section = prompt.section,
-        .item = prompt.item,
-        .note = prompt.note,
-        .ok = prompt.ok,
-        .muted = prompt.muted,
-        .warn = prompt.warn,
-        .err = prompt.err,
-        .blank = prompt.blank,
-        .raw = prompt.raw,
-        // `-q` / `--ansi` are parsed by the package's command line and reach
-        // this tool's renderer through here. Leaving them out would not fail —
-        // it would make both flags silently do nothing under `hkm ppkg`.
-        .quiet = prompt.setQuiet,
-        .color = prompt.setColor,
-        // `hkm ppkg init` asks Composer's questions, so the package needs a way
-        // to read an answer. Without this member every one of them would take
-        // its default in silence — which is what `-n` means, not what a person
-        // at a terminal asked for.
-        .ask = prompt.ask,
-    });
+    ppkg.report.use(prompt.sink());
 
     // And whether there is anybody to ask: stdin must be a terminal. A
     // redirected stdin means every question takes its default, which is the
