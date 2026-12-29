@@ -20,12 +20,16 @@ if (-not $Payload) { $Payload = Join-Path $root 'dist\hkm-kernel-win' }
 if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }
 $Payload = (Resolve-Path $Payload).Path
 
-foreach ($f in 'hkm.exe', 'hkm-config.exe', 'hkm-kernel\composer.json', 'hkm-kernel\install-php-check.php') {
+foreach ($f in 'hkm.exe', 'hkm-config.exe', 'hkm-kernel\composer.json', 'hkm-kernel\install-php-check.php',
+                'hkm-kernel\.ppkg-version') {
     if (-not (Test-Path (Join-Path $Payload $f))) { throw "payload $Payload has no $f - run tools/bundle.sh windows first" }
 }
 # The payload must be the clean bundle: a vendor\ or php.ini from a test run
-# would be shipped, and then never removed by an uninstall.
-foreach ($f in 'hkm-kernel\vendor', 'hkm-kernel\composer.phar', 'php', 'composer') {
+# would be shipped, and then never removed by an uninstall. composer.phar and
+# composer\ stay on this list even though nothing fetches them any more - a
+# payload staged from an older tree can still hold them, and shipping one would
+# put an unmanaged Composer inside the install folder.
+foreach ($f in 'hkm-kernel\vendor', 'hkm-kernel\composer.phar', 'php', 'composer', 'ppkg') {
     if (Test-Path (Join-Path $Payload $f)) { throw "payload holds $f - build from a freshly staged bundle" }
 }
 

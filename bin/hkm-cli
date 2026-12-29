@@ -6,7 +6,7 @@ use AlfacodeTeam\PhpServicePlatform\System\GlobalKernelProjectScaffolder;
 
 $autoload = __DIR__ . '/../vendor/autoload.php';
 if (!is_file($autoload)) {
-    fwrite(STDERR, "[hkm] vendor/autoload.php not found. Run composer install.\n");
+    fwrite(STDERR, "[hkm] vendor/autoload.php not found. Run `hkm ppkg install`.\n");
     exit(1);
 }
 require_once $autoload;

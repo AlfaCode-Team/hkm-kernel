@@ -2,7 +2,7 @@
 //!
 //! ## Why this exists
 //!
-//! Verifying a freshly fetched plugin used to mean `composer install` inside it.
+//! Verifying a freshly fetched plugin used to mean a full resolve inside it.
 //! That is a dependency RESOLUTION, and a plugin's composer.json declares ~34
 //! `vcs` repositories with `dev-master` / `dev-main` constraints and ships no
 //! composer.lock — so Composer had to read a composer.json off every branch and
@@ -334,7 +334,7 @@ pub fn command(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const
 
     const result = build(allocator, io, env, dir) catch |e| {
         prompt.err(switch (e) {
-            Error.NoKernel => "No kernel with a built vendor/ was found. `hkm ppkg test-env` borrows the kernel's autoloader and phpunit; run `composer install` in the kernel once.",
+            Error.NoKernel => "No kernel with a built vendor/ was found. `hkm ppkg test-env` borrows the kernel's autoloader and phpunit; run `hkm ppkg install` in the kernel once.",
             Error.NoManifest => "That directory has no composer.json.",
             else => "Could not build the test environment.",
         });

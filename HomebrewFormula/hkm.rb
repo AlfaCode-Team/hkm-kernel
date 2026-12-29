@@ -43,14 +43,17 @@ class Hkm < Formula
     strategy :github_latest
   end
 
-  # composer is needed twice: here, to build vendor/, and afterwards by
-  # `hkm new`, which resolves a scaffolded project's plugins. php is the
-  # runtime the kernel dispatches every command to. :macos because the release
-  # asset is a universal Mach-O (arm64 + x86_64) wrapped in an .app bundle —
-  # there is nothing in it for Linux.
+  # composer is NOT a dependency any more. Dependencies are resolved by ppkg,
+  # which is compiled into the hkm launcher itself and also fetched by the
+  # kernel's install.sh below — so neither this build nor `hkm new` afterwards
+  # needs Composer on the machine. composer.json and composer.lock are
+  # unchanged; ppkg reads Composer's own files.
+  #
+  # php is still the runtime the kernel dispatches every command to. :macos
+  # because the release asset is a universal Mach-O (arm64 + x86_64) wrapped in
+  # an .app bundle — there is nothing in it for Linux.
   #
   # Ordering is alphabetical, including the requirement, per brew style.
-  depends_on "composer"
   depends_on :macos
   depends_on "php"
 
@@ -67,8 +70,14 @@ class Hkm < Formula
 
     # vendor/ is deliberately not shipped in the tarball — it is resolved here
     # so the autoloader matches the exact PHP this formula just depended on.
-    # Reuse the kernel's own install.sh rather than restating composer flags:
-    # it is the same script the .deb postinst and install-macos.sh run.
+    # Reuse the kernel's own install.sh rather than restating resolver flags:
+    # it is the same script the .deb postinst and install-macos.sh run. It
+    # fetches a checksum-verified ppkg for this platform when none is on PATH.
+    #
+    # COMPOSER_HOME is still set, and is still read: ppkg honours it (along with
+    # COMPOSER_CACHE_DIR and the rest of the COMPOSER_* set) precisely so an
+    # existing Composer setup keeps working. Pointing it inside buildpath keeps
+    # the build from writing to the real user's home.
     ENV["COMPOSER_HOME"] = buildpath/"composer-home"
     system kernel/"install.sh"
 

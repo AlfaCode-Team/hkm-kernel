@@ -4,7 +4,89 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.24.1] - 2026-12-29
+
+### Changed
+
+- **Composer is gone; the kernel resolves PHP dependencies with ppkg.**
+  `composer.json` and `composer.lock` are **unchanged** — ppkg reads Composer's
+  own manifest and lock, so this swaps the program, not the format. A plain
+  `composer install` still works for anyone who has Composer and prefers it;
+  nothing in the kernel, its CI, its installers or its launcher runs or requires
+  it any more.
+
+  What moved:
+
+  - **CI.** `composer validate|install|audit` became `ppkg validate|install|audit`
+    across `ci.yml`, `php-analysis.yml` and `release.yml`, with a new
+    `tools/ci/setup-ppkg.sh` that downloads the release pinned in
+    `tools/.ppkg-version` and **verifies it against the release's `SHA256SUMS`
+    before extracting**, refusing rather than falling back to an unverified copy.
+    `setup-php` now installs `tools: none` everywhere; the bundle jobs had been
+    installing Composer for nothing, since `bundle.sh` ships no `vendor/`.
+  - **The launcher no longer spawns anything.** `hkm new`, `hkm install`,
+    `hkm module add`, `hkm upgrade` and `hkm plugins install` used to
+    `std.process.spawn` a `composer` found on `PATH`, degrading to a warning when
+    there was none. ppkg is already compiled INTO `hkm` (`tools/build.zig`
+    imports `modules/hkm-ppkg/src/root.zig`), so the new `tools/src/lib/pkg.zig`
+    calls it **in-process**. Two consequences: a freshly installed bundle can
+    scaffold and resolve with nothing else present, and `hkm install` and
+    `hkm ppkg install` are now the same code on the same manifest rather than two
+    resolvers that could disagree about one lock file.
+  - **Installers.** `install-kernel.sh`, `install.bat` and the MSI's
+    `setup-runtime.ps1` fetch a checksum-verified `ppkg` instead of bootstrapping
+    `composer.phar`. On Windows this removes the failure the bootstrap was known
+    for: `composer.phar` needed a working `php.exe` with `ext-zip` and
+    `ext-openssl` merely to unpack itself, which is the step `install.bat` kept
+    dying on. `ppkg` is native and needs no PHP at all, so it now runs *before*
+    php.ini is configured.
+  - **Packaging.** The Debian `Recommends` drops `composer`; the Homebrew formula
+    drops `depends_on "composer"`; the MSI puts `ppkg\` on PATH in place of
+    `composer\`. Uninstall still removes `composer.phar` and `composer\`, because
+    upgrading from an older release leaves them behind.
+  - **`hkm doctor` no longer probes for composer.** The resolver is part of the
+    binary, so it cannot be absent, and reporting a tool the kernel does not use
+    would send people to install it for no reason.
+
+  **What ppkg still does differently** is declared in its own README and in
+  `docs/COMPOSER-PARITY.md` rather than summarised from memory here. Three gaps
+  that this swap depended on were closed in ppkg before the swap shipped — a path
+  package's pinned version surviving a re-lock, offline mode, and `validate`'s
+  manifest checks — and the bundled submodule carries all three.
+
+- **`--offline` works again, on both surfaces.** `hkm module add --offline` and
+  `module:add --offline` set `COMPOSER_DISABLE_NETWORK=1` for the resolve
+  instead of refusing it. ppkg reads that variable in `fetch.applyNetworkEnv`,
+  from `cli.run`, before any command is dispatched — the same place and the same
+  PHP truthiness rule Composer uses in `HttpDownloader::__construct` — so it is
+  in force for `update` like every other command. It stops REQUESTS, not work:
+  the cache is consulted before the transport, so a warm cache resolves and
+  installs, and a package with nothing cached for it is refused *with the
+  variable named* rather than reported as a network fault.
+
+  The launcher reaches it through `pkg.zig`, which puts the variable into the
+  environment it hands to the embedded package manager and **restores it
+  afterwards**, so one offline call cannot leave a later ppkg call in the same
+  process offline with nothing to say where the setting came from. The PHP
+  command passes it through `Shell::run`, which merges into `getenv()` rather
+  than replacing it, so the child keeps `PATH`.
+
+  Two tests, each verified by mutation: the environment is left as it was found,
+  and the flag actually reaches ppkg — observed by pointing `update` at a
+  directory with no project, since `applyNetworkEnv` has already run by the time
+  the missing manifest aborts the command. No network and no fixture.
+
+- **ppkg moves to the build that closes the three kernel-blocking gaps.**
+  Re-locking a manifest with path repositories keeps each path package's pinned
+  version instead of guessing one — the kernel's own manifest was losing five
+  pins to that guess. Offline mode exists. And `ppkg validate` now reports what
+  `composer validate` reports, sentence for sentence, including the structure
+  that is in none of Composer's documentation: `ValidateCommand` builds its three
+  problem lists and only then constructs the Composer instance, so a fault the
+  LAX schema refuses throws and the lists are discarded unprinted (exit 1), while
+  a fault only the STRICT schema refuses becomes a publish error (exit 2).
+  Exactly three faults are publish errors. The CI gate is no longer weaker than
+  the one it replaced.
 
 ### Added
 

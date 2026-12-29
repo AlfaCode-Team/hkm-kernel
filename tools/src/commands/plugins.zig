@@ -92,11 +92,11 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
     // --full: clone full history instead of --depth 1.
     var full_clone = false;
     // --no-verify: install without running the plugin's test suite. The run
-    // costs a composer install per plugin, so it has to be skippable.
+    // costs a dependency resolve per plugin, so it has to be skippable.
     var verify = true;
     // Was --verify / --no-verify given explicitly? A single deliberate install
     // verifies by default; a BATCH (restore, or a dependency closure) does not,
-    // because the cost is a composer install plus a phpunit run PER PLUGIN and
+    // because the cost is a dependency resolve plus a phpunit run PER PLUGIN and
     // the versions being restored were tested when they were released. An
     // explicit flag overrides either default.
     var verify_explicit = false;
@@ -173,7 +173,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         .analyze => return analyze(allocator, io, env, op(ops, 0), show_all),
         .install => {
             // No plugin named → install everything the PROJECT declares, the
-            // way `composer install` does. Disambiguated the same way `update`
+            // way `ppkg install` does. Disambiguated the same way `update`
             // is: an operand that resolves to a project root is the target, not
             // a plugin — otherwise `hkm plugins install ./my-app` would try to
             // install the project directory as a git remote.
@@ -1018,7 +1018,7 @@ pub fn supportHelpersExpr(allocator: std.mem.Allocator, io: Io, env: *EnvMap, ro
         }
     }
 
-    // 3. Last resort — an absolute literal (e.g. a global composer install).
+    // 3. Last resort — an absolute literal (e.g. a global install).
     return try std.fmt.allocPrint(allocator, "'{s}';", .{try phpQuote(allocator, helpers)});
 }
 

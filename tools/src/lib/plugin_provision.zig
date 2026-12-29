@@ -20,7 +20,7 @@ const EnvMap = std.process.Environ.Map;
 pub const Options = struct {
     /// Run each plugin's own test suite while installing. Off by default — a
     /// project routinely wires a dozen-plus already-released plugins, and
-    /// testing each costs a composer install plus a phpunit run.
+    /// testing each costs a dependency resolve plus a phpunit run.
     verify: bool = false,
 };
 

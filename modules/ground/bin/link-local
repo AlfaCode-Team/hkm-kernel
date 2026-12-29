@@ -13,7 +13,7 @@ declare(strict_types=1);
  * ─── THE PROBLEM ────────────────────────────────────────────────────────────
  *
  * Every plugin declares its siblings through `vcs` repositories pointing at
- * private GitHub repos. `composer install` on a fresh checkout therefore stops
+ * private GitHub repos. `ppkg install` on a fresh checkout therefore stops
  * at `Could not authenticate against github.com`, and nothing in the plugin can
  * be tested — including the ground tests, which need the sibling PROVIDERS to
  * be real classes before a kernel can boot them.
@@ -139,7 +139,7 @@ $composer['prefer-stable']     ??= true;
  *
  * The HARNESS no longer needs a line here: ground ships with the kernel, which
  * every plugin already requires, so `PluginGroundTestCase` is on the autoloader
- * the moment composer install finishes. That is the main thing moving it into
+ * the moment the install finishes. That is the main thing moving it into
  * the kernel bought — a scaffolded test used to die on "class not found" until
  * you knew to add a dev dependency nobody had told you about.
  */
@@ -181,7 +181,10 @@ fwrite(STDOUT, "link-local: composer.json was NOT modified\n\n");
  * anyone depends on: every entry is a local path repo tracking a working tree.
  * Resolving fresh each time is both correct and what you want.
  */
-$command = 'COMPOSER=composer.local.json composer update --no-interaction --no-progress';
+// ppkg, not composer: it reads the COMPOSER env var for an alternate manifest
+// exactly as Composer does (VERIFIED in its source and README), so the
+// composer.local.json trick carries over unchanged.
+$command = 'COMPOSER=composer.local.json hkm ppkg update --no-interaction --no-progress';
 
 passthru('cd ' . escapeshellarg($root) . ' && ' . $command, $code);
 

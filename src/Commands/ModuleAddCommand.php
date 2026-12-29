@@ -21,7 +21,7 @@ use AlfacodeTeam\PhpIoCli\Depends\ShellResult;
  *   4. Scaffolds modules/<name>/src/ if missing
  *   5. Scaffolds modules/<name>/composer.json if missing (with PascalCase namespace)
  *   6. Patches root composer.json  (path repository + require entry)
- *   7. composer update  (or COMPOSER_DISABLE_NETWORK=1 when --offline)
+ *   7. ppkg update      (--offline sets COMPOSER_DISABLE_NETWORK=1)
  */
 final class ModuleAddCommand extends AbstractCommand
 {
@@ -75,7 +75,7 @@ HELP;
                 ['Path',          $moduleRelPath],
                 ['Package',       $packageName],
                 ['Namespace',     "{$nsOrg}\\{$nsMod}\\"],
-                ['Composer mode', $offline ? 'offline (no network)' : 'online'],
+                ['Resolver',      $offline ? 'ppkg, offline (cache only)' : 'ppkg, online'],
             ])
             ->render();
 
@@ -186,20 +186,47 @@ HELP;
 
         $overall->advance();
 
-        /* ── Step 6: composer update ──────────────────────── */
-        $composerEnv = $offline ? ['COMPOSER_DISABLE_NETWORK' => '1'] : [];
-        $composerCmd = $offline ? 'composer update --no-dev' : 'composer update';
-
+        /* ── Step 6: ppkg update ──────────────────────────── */
+        /*
+         * Dependencies are resolved by ppkg, not Composer. composer.json and
+         * composer.lock are unchanged — ppkg reads Composer's own manifest and
+         * lock — so this is a different program doing the same job.
+         *
+         * `--offline` sets COMPOSER_DISABLE_NETWORK=1, which ppkg reads from the
+         * environment once per process in `fetch.applyNetworkEnv`, the way
+         * Composer reads it in `HttpDownloader::__construct`. It is not "fail
+         * every read": ppkg consults its cache before its transport, so a warm
+         * cache still resolves and still installs. What the variable guarantees
+         * is that no byte of the run came off the wire — and a package with
+         * nothing cached for it is refused with the variable named, rather than
+         * reported as a network fault.
+         *
+         * Shell::run merges this into getenv() rather than replacing it, so the
+         * child keeps PATH and the rest of the environment.
+         */
         $result = $this->runStep(
             bar:     $overall,
-            command: $composerCmd,
-            env:     $composerEnv,
+            command: $this->packageManagerCommand() . ' update',
+            env:     $offline ? ['COMPOSER_DISABLE_NETWORK' => '1'] : [],
             cwd:     $projectRoot,
         );
 
         if ($result->failed()) {
             $overall->finish('Aborted');
-            $this->alertError('composer update failed', $result->meaningfulErrors());
+            $this->alertError('ppkg update failed', $result->meaningfulErrors());
+
+            /*
+             * The module IS wired into composer.json by this point, so the work
+             * is not lost either way; offline gets the extra line because an
+             * empty cache is the likely cause and is not a fault to debug.
+             */
+            if ($offline) {
+                $this->alertError('--offline: nothing cached for one of these packages', [
+                    "Module '{$name}' IS wired into composer.json — only the resolve is outstanding.",
+                    'Finish it with:  hkm ppkg update      (when the network is back)',
+                    'Or, if composer.lock already covers it:  hkm ppkg install',
+                ]);
+            }
             return self::FAILURE;
         }
 
@@ -245,6 +272,37 @@ HELP;
     private function projectRoot(): string
     {
         return dirname(__DIR__, 2);
+    }
+
+    /**
+     * The command that resolves dependencies, as a shell prefix.
+     *
+     * `hkm ppkg` is preferred over a bare `ppkg`: the launcher has the package
+     * manager COMPILED IN, so wherever hkm is installed the resolver is present
+     * by definition, while a standalone `ppkg` is a separate install that may
+     * not be there — and if both exist, the embedded one is the version this
+     * kernel was built and tested against.
+     *
+     * HKM_PPKG_BIN overrides both, for a checkout running an unreleased build.
+     */
+    private function packageManagerCommand(): string
+    {
+        $override = env('HKM_PPKG_BIN');
+        if (is_string($override) && $override !== '') {
+            return $override;
+        }
+
+        foreach (['hkm', 'ppkg'] as $candidate) {
+            $found = @shell_exec(sprintf('command -v %s 2>/dev/null', escapeshellarg($candidate)));
+            if (is_string($found) && trim($found) !== '') {
+                return $candidate === 'hkm' ? 'hkm ppkg' : 'ppkg';
+            }
+        }
+
+        // Nothing found. Return the embedded spelling anyway so the failure the
+        // caller reports names the command a person should install, rather than
+        // a bare "not found" for a tool they have never heard of.
+        return 'hkm ppkg';
     }
 
     private function moduleExists(string $projectRoot, string $moduleRelPath): bool

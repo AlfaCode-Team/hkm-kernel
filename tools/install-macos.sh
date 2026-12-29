@@ -279,11 +279,15 @@ if [ "$SKIP_COMPOSER" -eq 1 ]; then
 elif ! command -v php >/dev/null 2>&1; then
   say "No php on PATH — skipping dependency resolution for now."
 elif [ -x "$KERNEL_ROOT/install.sh" ]; then
-  say "Resolving PHP dependencies (composer install --no-dev)…"
+  say "Resolving PHP dependencies (ppkg install --no-dev)…"
   ( cd "$KERNEL_ROOT" && ./install.sh ) || warn "Dependency resolution did not complete — hkm doctor will show why."
 else
-  say "Resolving PHP dependencies (composer install --no-dev)…"
-  ( cd "$KERNEL_ROOT" && composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist ) \
+  say "Resolving PHP dependencies (ppkg install --no-dev)…"
+  # The launcher that was just installed has the package manager COMPILED IN,
+  # so the fallback is hkm itself — there is no external tool to look for and
+  # nothing extra to download. composer.json and composer.lock are read
+  # unchanged; ppkg reads Composer's own files.
+  ( cd "$KERNEL_ROOT" && "$BINDIR/hkm" ppkg install --no-dev --optimize-autoloader --no-interaction --prefer-dist ) \
     || warn "Dependency resolution did not complete — hkm doctor will show why."
 fi
 

@@ -2,7 +2,7 @@ name: PHP Analysis
 
 # PHP security + static analysis. CodeQL does not support PHP, so this workflow
 # provides equivalent coverage for the framework's PHP code:
-#   • composer audit — dependency CVE gate (blocking)
+#   • ppkg audit     — dependency CVE gate (blocking)
 #   • Semgrep        — PHP static analysis, results uploaded to code scanning
 #   • PHPStan        — type/static analysis (non-blocking until a baseline lands)
 
@@ -11,7 +11,7 @@ name: PHP Analysis
   # too made every master->main PR run this workflow TWICE: the push event fires
   # for refs/heads/master and the pull_request event for refs/pull/N/merge, and
   # because the concurrency group is keyed on the ref, the two never collide.
-  # That is where the duplicate "composer audit", "PHPStan" and "Semgrep" checks
+  # That is where the duplicate "ppkg audit", "PHPStan" and "Semgrep" checks
   # on a PR came from. Changes to master still get analysed — through the PR.
   push:
     branches: [main]
@@ -30,17 +30,23 @@ concurrency:
 jobs:
   # ── Dependency vulnerability gate ──────────────────────────────────────────
   audit:
-    name: composer audit
+    name: ppkg audit
+    # RENAMING THIS JOB RENAMES A REQUIRED STATUS CHECK. `main` required the
+    # context "composer audit"; branch protection must name "ppkg audit" or
+    # every pull request waits forever on a check that no longer reports.
+    # tools/ci/protect-main.sh carries the list this repo expects.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
         with: { submodules: recursive }
       - uses: shivammathur/setup-php@v2
-        with: { php-version: "8.4", tools: composer, coverage: none }
+        with: { php-version: "8.4", tools: none, coverage: none }
+      - name: Setup ppkg (pinned)
+        run: ./tools/ci/setup-ppkg.sh
       - name: Install dependencies
-        run: composer install --no-interaction --no-progress
+        run: ppkg install --no-interaction --no-progress
       - name: Audit dependencies for known vulnerabilities
-        run: composer audit
+        run: ppkg audit
 
   # ── Static analysis (PHPStan) ──────────────────────────────────────────────
   phpstan:
@@ -52,11 +58,13 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
-          tools: composer
+          tools: none
           extensions: mbstring, curl, pdo, pdo_sqlite, openssl, fileinfo, zip, intl
           coverage: none
+      - name: Setup ppkg (pinned)
+        run: ./tools/ci/setup-ppkg.sh
       - name: Install dependencies
-        run: composer install --no-interaction --no-progress
+        run: ppkg install --no-interaction --no-progress
       - name: Run PHPStan
         # Blocking gate: 542 pre-existing errors are captured in
         # phpstan-baseline.neon, so only NEW errors fail the build.

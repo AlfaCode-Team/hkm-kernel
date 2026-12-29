@@ -307,13 +307,17 @@ if [ "$SKIP_COMPOSER" -eq 1 ]; then
 elif ! command -v php >/dev/null 2>&1; then
   say "No php on PATH — skipping dependency resolution for now."
 elif [ -x "$DEST/install.sh" ]; then
-  say "Resolving PHP dependencies (composer install --no-dev)…"
-  # The kernel ships its own composer/modules helper (it also handles
-  # modules.lock and falls back to downloading composer.phar).
+  say "Resolving PHP dependencies (ppkg install --no-dev)…"
+  # The kernel ships its own resolver/modules helper (it also handles
+  # modules.lock and fetches a checksum-verified ppkg when none is present).
   ( cd "$DEST" && ./install.sh ) || warn "Dependency resolution did not complete — hkm doctor will show why."
 else
-  say "Resolving PHP dependencies (composer install --no-dev)…"
-  ( cd "$DEST" && composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist ) \
+  say "Resolving PHP dependencies (ppkg install --no-dev)…"
+  # The launcher that was just installed has the package manager COMPILED IN,
+  # so the fallback is hkm itself — there is no external tool to look for and
+  # nothing extra to download. composer.json and composer.lock are read
+  # unchanged; ppkg reads Composer's own files.
+  ( cd "$DEST" && "$BINDIR/hkm" ppkg install --no-dev --optimize-autoloader --no-interaction --prefer-dist ) \
     || warn "Dependency resolution did not complete — hkm doctor will show why."
 fi
 

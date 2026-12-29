@@ -42,6 +42,7 @@ const util = @import("../lib/util.zig");
 const userconfig = @import("../lib/userconfig.zig");
 const semver = @import("../lib/semver.zig");
 const prompt = @import("../lib/prompt.zig");
+const pkg = @import("../lib/pkg.zig");
 
 const Dir = std.Io.Dir;
 const Io = std.Io;
@@ -956,30 +957,51 @@ fn localUpgrade(
         if (code != 0) prompt.warn("install.sh reported an error — run it manually in the target to finish.");
     } else {
         // A --local copy carries only tracked files, and install.sh is written
-        // by bundle.sh at package time — so it is absent here. Run composer
-        // directly, or the target has no vendor/ and cannot boot.
+        // by bundle.sh at package time — so it is absent here. Resolve directly,
+        // or the target has no vendor/ and cannot boot.
         // --no-scripts: the target is an INSTALLED kernel, never a git
         // checkout, and the only scripts this package defines set up developer
         // git hooks. Running them there printed "fatal: not in a git directory"
         // on every install; guarding the script itself silenced the error but
-        // left composer echoing a long command line instead. Skipping scripts
-        // for a destination that cannot use them removes both, and leaves the
-        // script simple for the checkout where it does apply.
-        var composer = [_][]const u8{ "composer", "install", "--no-dev", "--optimize-autoloader", "--no-interaction", "--no-scripts", "--working-dir", dest };
-        var sudo_composer = [_][]const u8{ "sudo", "composer", "install", "--no-dev", "--optimize-autoloader", "--no-interaction", "--no-scripts", "--working-dir", dest };
-        const ccode = run_cmd.spawnWait(io, env, if (needs_root) &sudo_composer else &composer) catch 1;
+        // left the resolver echoing a long command line instead. Skipping
+        // scripts for a destination that cannot use them removes both, and
+        // leaves the script simple for the checkout where it does apply.
+        //
+        // TWO PATHS, one resolver. When `dest` is writable the package manager
+        // compiled into this binary does the work in-process. When it is not,
+        // hkm RE-ENTERS ITSELF under sudo — `sudo <hkm> ppkg install` — rather
+        // than looking for an external tool: this is the same resolver either
+        // way, and nothing but hkm has to be installed for it to work.
+        const ccode = blk: {
+            if (!needs_root) {
+                break :blk pkg.install(allocator, io, env, dest, .{
+                    .dev = false,
+                    .optimize_autoloader = true,
+                    .no_scripts = true,
+                }) catch 1;
+            }
+            const self = env.get("HKM_CLI_PATH") orelse "";
+            if (self.len == 0) {
+                prompt.warn("this kernel needs root to write vendor/, and hkm cannot find its own path to re-run under sudo.");
+                prompt.muted("  set HKM_CLI_PATH, or make the destination writable and try again.");
+                break :blk 1;
+            }
+            var sudo_self = [_][]const u8{ "sudo", self, "ppkg", "install", "--no-dev", "--optimize-autoloader", "--no-interaction", "--no-scripts", "--working-dir", dest };
+            break :blk run_cmd.spawnWait(io, env, &sudo_self) catch 1;
+        };
         if (ccode != 0) {
-            prompt.warn("composer install failed — the kernel has no vendor/ and cannot boot.");
-            // Name the usual cause. A bare "composer install failed" sends
-            // people to their network or their PHP version, when in practice it
-            // is almost always a cache left root-owned by an earlier
-            // `sudo composer` — the error surfaces as "Permission denied" on a
-            // .zip deep inside ~/.cache/composer.
-            prompt.muted("  if it said 'Permission denied' under ~/.cache/composer, the cache is root-owned:");
-            prompt.muted("    sudo chown -R \"$USER\" ~/.cache/composer");
+            prompt.warn("ppkg install failed — the kernel has no vendor/ and cannot boot.");
+            // Name the usual cause. A bare "install failed" sends people to
+            // their network or their PHP version, when in practice it is almost
+            // always a cache left root-owned by an earlier elevated run — the
+            // error surfaces as "Permission denied" on an archive deep inside
+            // the download cache.
+            prompt.muted("  if it said 'Permission denied' inside the download cache, the cache is root-owned.");
+            prompt.muted("  `hkm ppkg diagnose` prints its path; then:");
+            prompt.muted("    sudo chown -R \"$USER\" <that path>");
             prompt.muted(try std.fmt.allocPrint(
                 allocator,
-                "  then re-run:  composer install --no-dev --working-dir {s}",
+                "  then re-run:  hkm ppkg install --no-dev --working-dir {s}",
                 .{dest},
             ));
         }

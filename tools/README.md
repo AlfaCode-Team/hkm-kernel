@@ -33,7 +33,7 @@ the launcher finds its kernel with no env var and no config file — both from a
 extracted tarball run in place and from `~/.local`. Change one side and you must
 change the other.
 
-**The install has no preconditions.** It does not require PHP, composer, git or
+**The install has no preconditions.** It does not require PHP, git or
 node to be present — it copies files into your home, runs `hkm doctor`, and
 finishes successfully either way. Gating it on a runtime an administrator has
 not installed yet would leave you without the binary that tells you what to ask
@@ -51,7 +51,7 @@ every requirement, not just PHP:
 | Installs | the system and user kernel installs side by side — version and whether deps are in place |
 | Kernel | kernel root, PHP CLI, `composer.json`, `src/`, the four first-party `modules/`, `vendor/autoload.php`, writability |
 | Configuration | `config.env`, a stale `HKM_KERNEL_HOME` pin, userdata dir + writability, the registry |
-| Tooling | `php`, `composer`, `git`, `node`, `npm`, `vips` — each labelled with what needs it |
+| Tooling | `php`, `git`, `node`, `npm`, `vips` — each labelled with what needs it. The package manager is NOT probed: ppkg is compiled into `hkm`, so it cannot be missing |
 | PHP runtime | version >= 8.4.1, the nine required extensions, a PDO driver, `memory_limit`, plus optional redis/swoole/gd/intl/zip/sodium/opcache |
 | PHP-FPM | whether a master is running, and whether the binary it is running still exists |
 
@@ -111,7 +111,7 @@ machines, servers and CI images. It is the exception; the tarball is the default
 
 Root is required there for packaging reasons only — `dpkg` must run as root,
 `/opt` and `/usr/bin` are root-owned, `Depends:` drives apt, and `postinst` runs
-composer into a root-owned tree. The launcher itself has never needed root.
+a package manager into a root-owned tree. The launcher itself has never needed root.
 
 Note `/usr/bin` normally precedes `~/.local/bin` on `PATH`, so a leftover `.deb`
 install silently shadows a user install. `install.sh` warns when it sees one;
@@ -361,7 +361,7 @@ the flag never leaks into downstream arg parsing.
 
 ```sh
 git clone <repo> ~/Documents/HKMCODE
-cd ~/Documents/HKMCODE && composer install        # dev kernel needs its vendor/
+cd ~/Documents/HKMCODE && hkm ppkg install        # dev kernel needs its vendor/
 hkm-config set-dev-home ~/Documents/HKMCODE      # register the checkout (validated)
 ```
 

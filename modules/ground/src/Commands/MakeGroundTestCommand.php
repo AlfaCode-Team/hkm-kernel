@@ -75,7 +75,7 @@ final class MakeGroundTestCommand extends AbstractCommand
             $this->newLine();
             $this->warning('The ground harness is not installed in this plugin.');
             $this->muted('  bin/link-local            — for local development, touches no tracked file');
-            $this->muted('  composer require --dev alfacode-team/hkm-plugin-ground   — to keep the tests');
+            $this->muted('  hkm ppkg require --dev alfacode-team/hkm-plugin-ground   — to keep the tests');
         }
 
         return self::SUCCESS;

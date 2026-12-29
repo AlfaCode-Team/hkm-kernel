@@ -80,7 +80,7 @@ hkm install [path|name] [options]
 
 --no-register             skip kernel registry registration
 --no-key                   skip creating .env / generating APP_KEY
---no-install               skip composer install
+--no-install               skip ppkg install
 --no-plugins               skip fetching the bootstrap's plugins
 --no-chmod                 skip fixing var/ and userdata/ mode bits
 --verify-plugins           run each plugin's own test suite while installing (slow)
@@ -95,7 +95,7 @@ What it does, in order: registers the project in the kernel registry; recreates
 `var/queue` and `userdata/storage` if missing; chmods `var/` and `userdata/`
 (and anything already inside them) writable; creates `.env` from `.env.example`
 and generates `APP_KEY` if either is missing or empty (never overwrites a real
-key); runs `composer install`; then fetches every plugin the project's own
+key); runs `ppkg install`; then fetches every plugin the project's own
 `app/bootstrap/app.php` wires, the same fetch-and-lock step `hkm new` runs
 right after scaffolding.
 
@@ -109,7 +109,7 @@ the project and EXECUTE (traverse) every directory holding one — not just writ
 to `var/`. Chmod alone cannot arrange that; only `chown` can.
 
 Passing `--production` or `--owner=` runs a **hardening pass over the whole
-project**, as the LAST step of the install — after `composer install` and the
+project**, as the LAST step of the install — after `ppkg install` and the
 plugin fetch, because both create files (`vendor/`, `plugins/`) owned by
 whoever ran the command.
 
@@ -1930,7 +1930,7 @@ parent directory, the kernel plugins dir, the project plugins dir) for one whose
 `composer.json` declares that package name — never by fetching.
 
 This is what `hkm plugins install` now uses to verify a freshly fetched plugin.
-The old route was a `composer install` inside each plugin, which is a dependency
+The old route was a full resolve inside each plugin, which is a dependency
 RESOLUTION: a plugin declares ~34 `vcs` repositories with `dev-master` /
 `dev-main` constraints and ships no `composer.lock`, so Composer had to read a
 `composer.json` off every branch and tag of all 34 GitHub repositories, per
@@ -1977,7 +1977,7 @@ publish on the next enable. Migrations get a UTC timestamp prefix
 
 > **Project plugins must be autoloadable** for the auto-migrate step to boot the
 > kernel. The project template maps `"Plugins\\": "plugins/"` in
-> `composer.json`; run `composer dump-autoload` after creating a new project
+> `composer.json`; run `hkm ppkg autoload` after creating a new project
 > plugin.
 
 ---
@@ -2096,7 +2096,8 @@ HKM_GLOBAL_AUTOLOAD    override the kernel vendor/autoload.php
 HKM_GLOBAL_AUTOLOAD    explicit kernel autoload (exported to child PHP)
 HKM_PROJECTS_DIR       dir holding the kernel projects.json registry
 HKM_TEMPLATES_DIR      override the scaffolding templates directory
-HKM_PLUGIN_TESTS_COMPOSER  force `composer install` for plugin test runs
+HKM_PLUGIN_TESTS_COMPOSER  force a full resolve for plugin test runs (name kept
+                           for compatibility; the resolve is ppkg's, in-process)
                            instead of the native offline test environment
 HKM_PKG_CACHE          where `hkm ppkg install` caches downloaded archives
 HKM_PKG_JOBS           concurrent downloads (default 8, max 16)

@@ -52,31 +52,69 @@ if errorlevel 1 goto :failed
 php "%KERNEL%\install-php-check.php" --redis
 php "%KERNEL%\install-php-check.php" --swoole
 
-REM --- 3. Composer -------------------------------------------------------------
-echo [3/4] Installing PHP dependencies with Composer (this can take a few minutes)...
-set "COMPOSER_ALLOW_SUPERUSER=1"
-where composer >nul 2>nul
-if errorlevel 1 goto :composer_phar
-REM composer is composer.bat on Windows: without CALL this script would end
-REM the moment Composer does.
-call composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
-if errorlevel 1 goto :composer_failed
-goto :composer_done
+REM --- 3. Dependencies (ppkg) --------------------------------------------------
+REM ppkg replaces Composer. composer.json and composer.lock are unchanged -
+REM ppkg reads Composer's own manifest and lock. ppkg is a single native .exe
+REM with no PHP requirement of its own, which is the whole point on Windows:
+REM the composer.phar bootstrap this replaced needed a working php.exe with
+REM ext-zip and ext-openssl before it could even unpack itself, and that is
+REM where install.bat used to fail.
+echo [3/4] Installing PHP dependencies with ppkg (this can take a few minutes)...
+REM No COMPOSER_ALLOW_SUPERUSER: ppkg does not read it (verified against its
+REM source) - it never refuses to run elevated, so there is nothing to allow.
+set "PPKG_EXE="
+where ppkg >nul 2>nul
+if not errorlevel 1 set "PPKG_EXE=ppkg"
+if not defined PPKG_EXE if exist "ppkg.exe" set "PPKG_EXE=.\ppkg.exe"
+if defined PPKG_EXE goto :ppkg_run
 
-:composer_phar
-if exist composer.phar goto :composer_phar_run
-echo       Composer not found - downloading composer.phar...
-php -r "copy('https://getcomposer.org/installer', 'composer-setup.php') or exit(1);"
-if errorlevel 1 goto :composer_download_failed
-php composer-setup.php --quiet
-set "SETUP_RC=%errorlevel%"
-del composer-setup.php >nul 2>nul
-if not "%SETUP_RC%"=="0" goto :composer_download_failed
-:composer_phar_run
-php composer.phar install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+REM Read the pin shipped with the bundle; PPKG_VERSION overrides it.
+if not defined PPKG_VERSION if exist ".ppkg-version" (
+  for /f "usebackq delims=" %%V in (".ppkg-version") do set "PPKG_VERSION=%%V"
+)
+if not defined PPKG_VERSION goto :ppkg_nopin
+if not defined PPKG_REPO set "PPKG_REPO=AlfaCode-Team/hkm-ppkg"
+
+set "PPKG_ARCH=x86_64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "PPKG_ARCH=aarch64"
+set "PPKG_ZIP=ppkg-windows-%PPKG_ARCH%.zip"
+set "PPKG_BASE=https://github.com/%PPKG_REPO%/releases/download/v%PPKG_VERSION%"
+
+echo       ppkg not found - downloading %PPKG_ZIP% (v%PPKG_VERSION%)...
+curl -fsSL -o "%PPKG_ZIP%" "%PPKG_BASE%/%PPKG_ZIP%"
+if errorlevel 1 goto :ppkg_download_failed
+curl -fsSL -o "SHA256SUMS" "%PPKG_BASE%/SHA256SUMS"
+if errorlevel 1 goto :ppkg_download_failed
+
+REM Verify BEFORE extracting: this binary then writes every other dependency
+REM onto the machine, so there is no fallback to an unverified copy.
+set "PPKG_WANT="
+for /f "usebackq tokens=1,2" %%A in ("SHA256SUMS") do (
+  if /i "%%B"=="%PPKG_ZIP%" set "PPKG_WANT=%%A"
+  if /i "%%B"=="*%PPKG_ZIP%" set "PPKG_WANT=%%A"
+)
+set "PPKG_GOT="
+for /f "skip=1 tokens=* delims=" %%H in ('certutil -hashfile "%PPKG_ZIP%" SHA256') do (
+  if not defined PPKG_GOT set "PPKG_GOT=%%H"
+)
+set "PPKG_GOT=%PPKG_GOT: =%"
+if not defined PPKG_WANT goto :ppkg_checksum_failed
+if /i not "%PPKG_WANT%"=="%PPKG_GOT%" goto :ppkg_checksum_failed
+echo       checksum ok
+
+powershell -NoProfile -Command "Expand-Archive -Force -LiteralPath '%PPKG_ZIP%' -DestinationPath 'ppkg-dist'"
+if errorlevel 1 goto :ppkg_download_failed
+for /r "ppkg-dist" %%F in (ppkg.exe) do if not defined PPKG_FOUND set "PPKG_FOUND=%%F"
+if not defined PPKG_FOUND goto :ppkg_download_failed
+move /y "%PPKG_FOUND%" "ppkg.exe" >nul
+rmdir /s /q "ppkg-dist" >nul 2>nul
+del "%PPKG_ZIP%" "SHA256SUMS" >nul 2>nul
+set "PPKG_EXE=.\ppkg.exe"
+
+:ppkg_run
+call %PPKG_EXE% install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 if errorlevel 1 goto :composer_failed
 
-:composer_done
 if not exist "vendor\autoload.php" goto :composer_failed
 
 REM --- 4. PATH -----------------------------------------------------------------
@@ -126,16 +164,33 @@ for /f "delims=" %%P in ('where php') do echo         found at %%P
 echo  Install PHP 8.4 and put it first on PATH, then run install.bat again.
 goto :error_end
 
-:composer_download_failed
+:ppkg_nopin
 echo.
-echo  ERROR: could not download Composer. Check the internet connection (and any
-echo  proxy), or install Composer from https://getcomposer.org/download/ and run
-echo  install.bat again.
+echo  ERROR: no .ppkg-version in this folder, so the installer cannot tell which
+echo  ppkg release to fetch. Set PPKG_VERSION=x.y.z and run install.bat again,
+echo  or install ppkg yourself and put it on PATH.
+goto :error_end
+
+:ppkg_download_failed
+echo.
+echo  ERROR: could not download ppkg. Check the internet connection (and any
+echo  proxy), or install ppkg from
+echo  https://github.com/AlfaCode-Team/hkm-ppkg/releases and run install.bat again.
+goto :error_end
+
+:ppkg_checksum_failed
+echo.
+echo  ERROR: the downloaded ppkg did not match its published SHA256 checksum.
+echo  Nothing was extracted. This is either a corrupted download or a tampered
+echo  one - do not work around it; retry, and if it persists, report it.
+echo         expected %PPKG_WANT%
+echo         got      %PPKG_GOT%
+del "%PPKG_ZIP%" "SHA256SUMS" >nul 2>nul
 goto :error_end
 
 :composer_failed
 echo.
-echo  ERROR: Composer did not finish installing the dependencies. Read the Composer
+echo  ERROR: ppkg did not finish installing the dependencies. Read the ppkg
 echo  output above, fix the cause, and run install.bat again.
 goto :error_end
 

@@ -15,11 +15,11 @@ hkm-kernel-win/
 
 | File | Used by | Job |
 |---|---|---|
-| `install.bat` | the zip | check PHP ≥ 8.4.1, fix `php.ini`, `composer install`, add `hkm` to the user PATH |
+| `install.bat` | the zip | check PHP ≥ 8.4.1, fix `php.ini`, `ppkg install`, add `hkm` to the user PATH |
 | `install-php-check.php` | both | turn on the required and optional extensions in `php.ini`; `--check` reports them; `--redis` / `--swoole` download `php_redis.dll` / `php_swoole.dll` |
 | `INSTALL.txt` | the zip | the zip's how-to |
 | `msi/Package.wxs`, `msi/HkmKernel.wixproj` | the `.msi` | the WiX 6.0.2 package |
-| `msi/setup-runtime.ps1` | the `.msi` | download PHP + Composer, run `composer install`; `-Remove` undoes it |
+| `msi/setup-runtime.ps1` | the `.msi` | download PHP + ppkg, run `ppkg install`; `-Remove` undoes it |
 | `msi/build-msi.ps1` | CI / you | build the `.msi` from a staged payload |
 | `msi/License.rtf` | the `.msi` | the MIT licence page, made from `/LICENSE` |
 
@@ -45,7 +45,7 @@ per-user-only MSIs (1.22.5 and older) finds and replaces.
 Linux: each user should run `hkm-config check` once, so their project list lives in their
 own `%LOCALAPPDATA%\HKM\data`.
 
-The MSI cannot carry PHP, Composer or `vendor\`, so a deferred custom action runs
+The MSI cannot carry PHP, ppkg or `vendor\`, so a deferred custom action runs
 `setup-runtime.ps1` after `InstallFiles`. That script:
 
 1. downloads the latest PHP 8.4 x64 NTS zip from windows.php.net into `php\`. It skips the
@@ -67,13 +67,15 @@ The MSI cannot carry PHP, Composer or `vendor\`, so a deferred custom action run
    `Swoole\Http\Server`. `app/swoole/index.php` falls back to the coroutine server when
    the multi-process one is missing: one process, one kernel.
    OpenSwoole has no Windows build at all.
-4. downloads `composer.phar` into `composer\` and writes a `composer.bat` that runs it with
-   that PHP
-5. runs `composer install --no-dev --optimize-autoloader` in `hkm-kernel\`
+4. downloads `ppkg.exe` into `ppkg\` — the version pinned in `hkm-kernel\.ppkg-version`,
+   verified against the release's `SHA256SUMS` before it is unpacked, and refused outright
+   on a mismatch. No `composer.bat` shim is written: `ppkg.exe` is native and needs no PHP
+   of its own, which is why it can run before the private PHP's extensions are configured
+5. runs `ppkg install --no-dev --optimize-autoloader` in `hkm-kernel\`
 
 Any failure exits 1 and the MSI rolls back. A rollback action, and an uninstall action that
 does not run during an upgrade, call the script with `-Remove`. That deletes `php\`,
-`composer\` and `vendor\` with `rd /s`, which does not follow the junctions Composer makes
+`ppkg\` and `vendor\` with `rd /s`, which does not follow the junctions a path repository makes
 into `modules\`. Everything is logged to `%TEMP%\hkm-kernel-setup.log`.
 
 Every custom action comes twice, conditioned on the scope: impersonated (as the person
@@ -84,7 +86,7 @@ write to Program Files) for "everyone". A per-machine install therefore logs to
 The MSI itself writes the environment through `<Environment>`, so uninstall removes exactly
 these entries:
 
-- `PATH` += `HKM\`, `HKM\php`, `HKM\composer` (appended): the user's PATH for "just me",
+- `PATH` += `HKM\`, `HKM\php`, `HKM\ppkg` (appended): the user's PATH for "just me",
   the machine's for "everyone" (two components, exactly one of which installs)
 - `HKM_PHP_BIN` = `HKM\php\php.exe`. The launcher prefers it over `php` on PATH, and the
   machine PATH comes before the user one.
@@ -104,7 +106,7 @@ On Windows, with the .NET SDK (WiX is restored from NuGet):
 # → dist\hkm-kernel-1.2.3-windows-x64.msi
 ```
 
-`build-msi.ps1` refuses a payload that already contains `vendor\`, `php\` or `composer\`.
+`build-msi.ps1` refuses a payload that already contains `vendor\`, `php\`, `composer\` or `ppkg\`.
 Those would be shipped inside the MSI and then never removed by an uninstall.
 
 In CI, the `build-windows-msi` job in `.github/workflows/release.yml` runs this on
@@ -132,8 +134,8 @@ For people who manage PHP themselves. In the shipped file:
 
 - it is shipped with **CRLF** endings: `bundle.sh` converts it, and `.gitattributes` keeps it
   CRLF in git. `cmd.exe` misparses labels and `( )` blocks in a file with bare LF endings.
-- `call composer`: `composer` is `composer.bat`, and without `call` the script would end
-  when Composer does.
+- `call %PPKG_EXE%`: the launcher may be a `.bat` shim, and without `call` the script
+  would end when it does.
 - it pauses at the end only when started by double-click, detected from `%cmdcmdline%`.
 - path variables are kept out of `( )` blocks, because a `)` in `Program Files (x86)` would
   close the block.

@@ -15,8 +15,8 @@
  *                                      it ships with, put next to php.exe)
  *
  * A PHP zip from windows.php.net runs with NO php.ini, so openssl, curl,
- * mbstring, fileinfo and zip are all off and Composer cannot even download a
- * package. Here php.ini is created from the php.ini-production next to php.exe
+ * mbstring, fileinfo and zip are all off and the kernel cannot boot.
+ * Here php.ini is created from the php.ini-production next to php.exe
  * (or the loaded one is edited, after a backup) and those extensions switched on.
  * A change only takes effect in a new php process, which is why the installers
  * run this in steps: enable, then --check, then --redis and --swoole (which
@@ -33,7 +33,9 @@ declare(strict_types=1);
 // Compiled into every Windows build - nothing to enable, only to verify.
 const BUILTIN = ['json', 'ctype', 'tokenizer', 'filter', 'pdo'];
 // Shipped as ext\php_<name>.dll, off until php.ini says extension=<name>.
-// zip: Composer's --prefer-dist needs it to unpack anything on Windows.
+// zip: no longer needed to INSTALL — ppkg is native and unpacks archives
+// itself, which is what lets it run before any of this is configured. Kept on
+// because project and plugin code still reaches for ZipArchive.
 const LOADABLE = ['openssl', 'curl', 'mbstring', 'fileinfo', 'zip'];
 // The kernel needs at least one PDO driver; these two need no extra client.
 const PDO_DRIVERS = ['pdo_mysql', 'pdo_sqlite', 'pdo_pgsql', 'pdo_sqlsrv'];

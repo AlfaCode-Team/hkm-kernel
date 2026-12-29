@@ -18,7 +18,7 @@
 #
 # What a bundle contains:
 #   • the native `hkm` + `hkm-config` launcher (Zig, statically linked)
-#   • the kernel PHP source (src/) + vendor/ (composer --no-dev)
+#   • the kernel PHP source (src/); vendor/ is built on the target (ppkg --no-dev)
 #   • the PHP CLI (bin/hkm-cli) installed AS bin/hkm so the launcher's default
 #     passthrough path (<kernel>/bin/hkm) resolves.
 #
@@ -38,13 +38,14 @@ want="${1:-all}"
 say() { printf '\033[36m▶ %s\033[0m\n' "$*"; }
 
 # --- 0. prerequisites the BUILD host needs (not the end user) ---------------
-# NOTE: composer is NOT needed to BUILD the bundle anymore — vendor/ is not
-# shipped; `composer install` runs on the TARGET at install time instead.
+# NOTE: no package manager is needed to BUILD the bundle — vendor/ is not
+# shipped; `ppkg install` runs on the TARGET at install time instead. ppkg, not
+# composer: composer.json and composer.lock are unchanged, and ppkg reads them.
 command -v zig >/dev/null || { echo "zig not found (need $ZIG_VER)"; exit 1; }
 git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   || { echo "bundle.sh must run inside the git checkout (needs submodule tracking)"; exit 1; }
 
-# How the composer PATH-repository modules (git submodules) get into a bundle:
+# How the PATH-repository modules (git submodules) get into a bundle:
 #   MODULES=bundle (default) — their tracked files are STAGED into modules/. The
 #                              bundle is self-contained (no git needed on target).
 #   MODULES=git              — modules/ is NOT staged; instead a modules.lock of
@@ -53,7 +54,7 @@ git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
 #                              Smaller bundle, but target needs git + network.
 MODULES="${MODULES:-bundle}"
 
-# vendor/ is ALWAYS excluded — composer resolves it on the target. Everything
+# vendor/ is ALWAYS excluded — ppkg resolves it on the target. Everything
 # staged is git-tracked ⇒ no gitignored junk (.claude, node_modules, var/cache,
 # submodule vendors) can leak.
 SRC_PATHS="src plugins projects templates composer.json composer.lock bin/hkm-cli README.md LICENSE"
@@ -98,9 +99,13 @@ stage_kernel() { # $1 = destination kernel root
   find "$k" -type f \( -name '.phpunit.result.cache' -o -name '.gitignore' \
        -o -name '.gitattributes' \) -not -path "$k/templates/*" -delete 2>/dev/null || true
 
-  # Drop the composer-install helper used on non-.deb targets (macOS/Windows).
+  # Drop the dependency-install helper used on non-.deb targets (macOS/Windows),
+  # together with the ppkg pin it reads. Without the pin the helper cannot know
+  # which ppkg this bundle was built against and refuses rather than guessing.
   cp "$TOOLS/templates/install-kernel.sh" "$k/install.sh" 2>/dev/null || true
   chmod +x "$k/install.sh" 2>/dev/null || true
+  cp "$TOOLS/.ppkg-version" "$k/.ppkg-version" || {
+    echo "bundle.sh: tools/.ppkg-version is missing — install.sh cannot resolve"; exit 1; }
 }
 
 build_zig() { # $1 = zig target triple, $2 = out dir
@@ -154,7 +159,7 @@ if [[ "$want" == all || "$want" == linux ]]; then
   # ca-certificates stays a hard dependency: postinst fetches over TLS, and
   # without it that fails in a way no diagnostic can explain.
   DEPS="ca-certificates"
-  RECS="php8.4-cli, php8.4-mbstring, php8.4-curl, php8.4-xml, php8.4-zip, composer"
+  RECS="php8.4-cli, php8.4-mbstring, php8.4-curl, php8.4-xml, php8.4-zip"
   RECS="$RECS, php8.4-mysql | php8.4-pgsql | php8.4-sqlite3, php8.4-redis, php8.4-intl"
   [ "$MODULES" = git ] && DEPS="$DEPS, git"
   cat > "$P/DEBIAN/control" <<EOF
@@ -167,11 +172,13 @@ Recommends: ${RECS}
 Description: PhpServicePlatform (HKM) kernel and native launcher
  Installs the kernel PHP source (src, plugins, projects, modules) under
  /opt/hkm-kernel and a native hkm launcher in /usr/bin. PHP dependencies are
- resolved with composer at install time (vendor/ is not bundled), so the
- runtime matches this machine's PHP. Needs network access during install.
+ resolved with ppkg at install time (vendor/ is not bundled), so the runtime
+ matches this machine's PHP. Needs network access during install. ppkg is
+ fetched by the installer as a single static binary and is not an apt package,
+ so it is not listed here; composer is not used or required.
  .
- PHP and composer are Recommends rather than Depends, so this package installs
- even where they are provided by another repository or built by hand. Run
+ PHP is a Recommends rather than a Depends, so this package installs even
+ where it is provided by another repository or built by hand. Run
  'hkm doctor' afterwards: it lists every requirement the kernel has and the
  command to fix each one that is missing.
  .
@@ -198,7 +205,7 @@ if ! command -v php >/dev/null 2>&1; then
   echo "hkm-kernel: no php on PATH yet — skipping dependency resolution."
   echo "hkm-kernel: run 'hkm doctor' to see what is required."
 elif [ -x "\$KERNEL/install.sh" ]; then
-  echo "hkm-kernel: resolving PHP dependencies with composer…"
+  echo "hkm-kernel: resolving PHP dependencies with ppkg…"
   ( cd "\$KERNEL" && ./install.sh ) || {
     echo "WARNING: dependency resolution did not complete. After fixing it:";
     echo "  sudo sh -c 'cd \$KERNEL && ./install.sh'";
@@ -208,12 +215,15 @@ echo "hkm-kernel installed. See what it still needs with:  hkm doctor"
 exit 0
 EOF
   chmod +x "$P/DEBIAN/postinst"
-  # prerm: remove the composer-generated vendor/ so the package uninstalls clean.
+  # prerm: remove the generated vendor/ and the installer-fetched ppkg binary so
+  # the package uninstalls clean. composer.phar is still removed: an upgrade
+  # from a release that used the composer bootstrap can leave one behind.
   cat > "$P/DEBIAN/prerm" <<EOF
 #!/bin/sh
 set -e
 if [ "\$1" = "remove" ] || [ "\$1" = "purge" ]; then
-  rm -rf /opt/${KERNEL_DIRNAME}/vendor /opt/${KERNEL_DIRNAME}/composer.phar
+  rm -rf /opt/${KERNEL_DIRNAME}/vendor /opt/${KERNEL_DIRNAME}/composer.phar \
+         /opt/${KERNEL_DIRNAME}/ppkg
 fi
 exit 0
 EOF

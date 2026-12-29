@@ -6,7 +6,7 @@
 //! demo at psp-shop: a scaffolded directory IS the project root.
 //!
 //! This is implemented natively in Zig so a packaged install can scaffold a
-//! project with NO PHP / Composer present — only `composer install` is needed
+//! project with NO PHP present — only `ppkg install` is needed
 //! afterwards to pull the kernel + plugins.
 //!
 //! The generated files are kept as real templates under `templates/`
@@ -27,6 +27,7 @@
 const std = @import("std");
 const registry = @import("../lib/registry.zig");
 const prompt = @import("../lib/prompt.zig");
+const pkg = @import("../lib/pkg.zig");
 const util = @import("../lib/util.zig");
 const services = @import("../lib/services.zig");
 const plugin_assets = @import("../lib/plugin_assets.zig");
@@ -117,13 +118,13 @@ const Options = struct {
     domains: ?[]const []const u8 = null,
     /// --verify-plugins: run each plugin's own test suite while installing.
     /// Off by default — scaffolding installs ~19 pinned, already-released
-    /// plugins, and testing each costs a composer install plus a phpunit run.
+    /// plugins, and testing each costs a ppkg install plus a phpunit run.
     verify_plugins: bool = false,
     /// Template variant: "" for the full starter, "simple" for the empty one.
     variant: []const u8 = "",
     /// --no-register skips writing to the kernel projects.json registry.
     register: bool = true,
-    /// --no-install skips running `composer install` after scaffolding.
+    /// --no-install skips running `ppkg install` after scaffolding.
     install: bool = true,
     /// --no-key skips generating + writing APP_KEY into .env.
     key: bool = true,
@@ -389,9 +390,9 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         try generateAppKey(allocator, io, opts);
     }
 
-    // 5. composer install (pull the global kernel + plugins).
+    // 5. ppkg install (pull the global kernel + plugins).
     if (opts.install) {
-        try composerInstall(allocator, io, env, opts);
+        try installDependencies(allocator, io, env, opts);
     }
 
     // 6. fetch the plugins the scaffolded bootstrap wires.
@@ -432,7 +433,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
     prompt.note("");
     prompt.note("Next steps:");
     prompt.muted(try std.fmt.allocPrint(allocator, "  cd {s}", .{opts.path}));
-    if (!opts.install) prompt.muted("  composer install");
+    if (!opts.install) prompt.muted("  hkm ppkg install");
     // Only offer `hkm run` when running it would actually work — otherwise the
     // next step is installing what is missing, listed above.
     if (plugins_missing > 0) {
@@ -504,39 +505,25 @@ fn generateAppKey(allocator: std.mem.Allocator, io: Io, opts: Options) !void {
     prompt.ok("Generated APP_KEY in .env (chmod 600)");
 }
 
-/// Run `composer install` inside the new project. Inherits stdio so the user
-/// sees progress; a missing/failing composer is a warning, not a hard error.
-fn composerInstall(allocator: std.mem.Allocator, io: Io, env: *EnvMap, opts: Options) !void {
-    const composer = env.get("HKM_COMPOSER_BIN") orelse "composer";
+/// Run `ppkg install` inside the new project, using the package manager
+/// compiled into this binary (lib/pkg.zig). A non-zero exit is a warning, not a
+/// hard error — the scaffold itself is already on disk and is worth keeping.
+///
+/// This is the call that made `hkm new` need Composer on the machine. It no
+/// longer does: the resolver ships inside hkm, so a freshly installed bundle
+/// can scaffold AND resolve with nothing else present.
+fn installDependencies(allocator: std.mem.Allocator, io: Io, env: *EnvMap, opts: Options) !void {
     prompt.note("");
-    prompt.ok("Running composer install…");
+    prompt.ok("Running ppkg install…");
 
-    var child = std.process.spawn(io, .{
-        .argv = &.{ composer, "install", "--no-interaction" },
-        .environ_map = env,
-        .cwd = .{ .path = opts.path },
-        .stdin = .inherit,
-        .stdout = .inherit,
-        .stderr = .inherit,
-    }) catch {
-        prompt.warn("composer not found — skipped. Run `composer install` yourself.");
-        prompt.muted("(override the binary with HKM_COMPOSER_BIN)");
+    const code = pkg.install(allocator, io, env, opts.path, .{}) catch {
+        prompt.warn("ppkg install did not complete cleanly.");
         return;
     };
-
-    const term = child.wait(io) catch {
-        prompt.warn("composer install did not complete cleanly.");
-        return;
-    };
-    switch (term) {
-        .exited => |code| {
-            if (code == 0) {
-                prompt.ok("Dependencies installed");
-            } else {
-                prompt.warn(try std.fmt.allocPrint(allocator, "composer install exited with code {d}.", .{code}));
-            }
-        },
-        else => prompt.warn("composer install was interrupted."),
+    if (code == 0) {
+        prompt.ok("Dependencies installed");
+    } else {
+        prompt.warn(try std.fmt.allocPrint(allocator, "ppkg install exited with code {d}.", .{code}));
     }
 }
 

@@ -13,13 +13,13 @@
 //!   --org / --vendor <v>   composer vendor (default: alfacode-team; or 3rd arg)
 //!   --namespace <N>        PSR-4 root (default: <StudlyOrg>\<StudlyName>)
 //!   --desc <text>          composer description for a generated composer.json
-//!   --offline              composer update with the network disabled (--no-dev)
-//!   --no-composer          skip the composer update step
+//!   --offline              sets COMPOSER_DISABLE_NETWORK=1 for the update
+//!   --no-composer          skip the dependency-update step
 //!   --dry-run, -n          preview the git/composer actions without running them
 //!
 //! `add` mirrors the proven module.sh flow: `git submodule add <url> modules/<name>`
 //! → `git submodule update --init --recursive` → ensure src/ + composer.json exist
-//! → wire the root composer.json (path repo + require "*") → `composer update`.
+//! → wire the root composer.json (path repo + require "*") → `ppkg update`.
 //! The remote at <git-url> must already exist (create it empty first).
 //!
 //! Only runnable from inside the kernel monorepo (a dir holding composer.json AND
@@ -28,6 +28,8 @@
 
 const std = @import("std");
 const prompt = @import("../lib/prompt.zig");
+// Named pkgmgr, not pkg: this file already uses `pkg` for a package NAME.
+const pkgmgr = @import("../lib/pkg.zig");
 const util = @import("../lib/util.zig");
 
 const Dir = std.Io.Dir;
@@ -54,11 +56,10 @@ const Opts = struct {
 /// arguments this command EMITS to git and composer; they are not flags it
 /// accepts, so they are not listed here.
 pub const known_flags = [_][]const u8{
-    "--desc",      "--dry-run", "-n",
-    "--help",      "-h",
-    "--namespace", "--no-composer",
-    "--offline",   "--org",
-    "--url",       "--vendor",
+    "--desc",        "--dry-run", "-n",
+    "--help",        "-h",        "--namespace",
+    "--no-composer", "--offline", "--org",
+    "--url",         "--vendor",
 };
 
 pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []const u8) !u8 {
@@ -232,7 +233,7 @@ fn readComposerMeta(allocator: std.mem.Allocator, io: Io, modules_dir: []const u
     return meta;
 }
 
-// ── add (git submodule + bootstrap + wire + composer update) ──────────────────
+// ── add (git submodule + bootstrap + wire + ppkg update) ──────────────────────
 
 fn addModule(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []const u8, nameArg: []const u8, opts: Opts) !u8 {
     const folder = try kebab(allocator, nameArg);
@@ -269,7 +270,7 @@ fn addModule(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []const u
         prompt.muted("    git submodule update --init --recursive");
         prompt.muted(try std.fmt.allocPrint(allocator, "    ensure {s}/src/ + composer.json", .{rel}));
         prompt.muted("    wire composer.json  (repositories[] + require)");
-        if (!opts.no_composer) prompt.muted(if (opts.offline) "    COMPOSER_DISABLE_NETWORK=1 composer update --no-dev" else "    composer update");
+        if (!opts.no_composer) prompt.muted(if (opts.offline) "    hkm ppkg update   (offline: COMPOSER_DISABLE_NETWORK=1)" else "    hkm ppkg update");
         prompt.outro("Dry run — nothing changed");
         return 0;
     }
@@ -306,11 +307,11 @@ fn addModule(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []const u
         .failed => prompt.warn("Could not edit composer.json automatically — add the path repo + require by hand."),
     }
 
-    // 4. composer update.
+    // 4. ppkg update.
     if (!opts.no_composer) {
-        try composerUpdate(allocator, io, env, root, opts.offline);
+        try packageUpdate(allocator, io, env, root, opts.offline);
     } else {
-        prompt.muted("Skipped composer update (--no-composer).");
+        prompt.muted("Skipped the dependency update (--no-composer).");
     }
 
     prompt.note("Changes are STAGED, not committed — review with `git status` and commit yourself.");
@@ -373,14 +374,14 @@ fn removeModule(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []cons
     _ = try runGit(allocator, io, env, root, &.{ "add", ".gitmodules" });
     prompt.ok(try std.fmt.allocPrint(allocator, "Removed submodule {s}", .{rel}));
 
-    // Unwire the root composer.json too (the script left this to composer update).
+    // Unwire the root composer.json too (the script left this to the update).
     if (try unwireComposer(allocator, io, root, folder))
         prompt.ok("Unwired from composer.json  (repositories[] + require)")
     else
         prompt.muted("composer.json had no reference to this module.");
 
     prompt.note("Changes are STAGED, not committed — review with `git status` and commit yourself.");
-    prompt.note("Run `composer update` to refresh the autoloader.");
+    prompt.note("Run `hkm ppkg update` to refresh the autoloader.");
     prompt.outro("Module removed");
     return 0;
 }
@@ -423,40 +424,38 @@ fn runGitImpl(allocator: std.mem.Allocator, io: Io, env: *EnvMap, cwd: []const u
     };
 }
 
-fn composerUpdate(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []const u8, offline: bool) !void {
-    const composer = env.get("HKM_COMPOSER_BIN") orelse "composer";
+/// Re-resolve the root manifest with the package manager compiled into this
+/// binary (lib/pkg.zig).
+///
+/// `offline` sets COMPOSER_DISABLE_NETWORK=1 for the call, which ppkg reads in
+/// `fetch.applyNetworkEnv` from `cli.run` — so it is in force for `update` like
+/// every other command. It stops REQUESTS, not work: the cache is consulted
+/// before the transport, so a warm cache resolves and installs, and a package
+/// with nothing cached is refused with the variable named instead of being
+/// reported as a network fault. This replaces an outright refusal, which was
+/// correct only while ppkg had no offline mode.
+fn packageUpdate(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []const u8, offline: bool) !void {
     if (offline) {
-        try env.put("COMPOSER_DISABLE_NETWORK", "1");
-        prompt.ok("Running composer update --no-dev (offline)…");
+        prompt.ok("Running ppkg update (offline)…");
+        prompt.muted("  COMPOSER_DISABLE_NETWORK=1: the cache answers, or the resolve refuses.");
     } else {
-        prompt.ok("Running composer update…");
+        prompt.ok("Running ppkg update…");
     }
-
-    const argv: []const []const u8 = if (offline)
-        &.{ composer, "update", "--no-dev" }
-    else
-        &.{ composer, "update" };
-
-    var child = std.process.spawn(io, .{
-        .argv = argv,
-        .environ_map = env,
-        .cwd = .{ .path = root },
-        .stdin = .inherit,
-        .stdout = .inherit,
-        .stderr = .inherit,
-    }) catch {
-        prompt.warn("composer not found — skipped. Run `composer update` yourself (or set HKM_COMPOSER_BIN).");
+    const code = pkgmgr.update(allocator, io, env, root, .{ .offline = offline }) catch {
+        prompt.warn("ppkg update did not complete cleanly.");
         return;
     };
-    const term = child.wait(io) catch {
-        prompt.warn("composer update did not complete cleanly.");
+    if (code == 0) {
+        prompt.ok("Dependencies updated");
         return;
-    };
-    switch (term) {
-        .exited => |code| {
-            if (code == 0) prompt.ok("Dependencies updated") else prompt.warn(try std.fmt.allocPrint(allocator, "composer update exited with code {d}.", .{code}));
-        },
-        else => prompt.warn("composer update was terminated."),
+    }
+    prompt.warn(try std.fmt.allocPrint(allocator, "ppkg update exited with code {d}.", .{code}));
+    // The module IS wired in either way, so say what finishes the job rather
+    // than leaving a non-zero code as the last word.
+    if (offline) {
+        prompt.muted("  Offline: a package with nothing in the cache cannot be resolved.");
+        prompt.muted("  Finish it with `hkm ppkg update` once the network is back,");
+        prompt.muted("  or `hkm ppkg install` if composer.lock already covers the module.");
     }
 }
 
@@ -657,8 +656,8 @@ fn printHelp() void {
     prompt.item("--org, --vendor <v>", "composer vendor (default: alfacode-team; or the 3rd arg)");
     prompt.item("--namespace <N>", "PSR-4 root (default: <StudlyOrg>\\<StudlyName>)");
     prompt.item("--desc <text>", "description for a generated composer.json");
-    prompt.item("--offline", "composer update with the network disabled (--no-dev)");
-    prompt.item("--no-composer", "skip the composer update step");
+    prompt.item("--offline", "refused — ppkg has no offline `update`");
+    prompt.item("--no-composer", "skip the dependency-update step");
     prompt.item("--dry-run, -n", "preview the git/composer actions without running them");
     prompt.item("--help, -h", "show this help");
     prompt.blank();
@@ -698,11 +697,10 @@ test "every flag module's own parser reads is accepted" {
     // documented option would stop working. Values, `=` forms and a `--`
     // terminator must all pass through.
     const accepted = [_][]const u8{
-        "--desc",      "--dry-run", "-n",
-        "--help",      "-h",
-        "--namespace", "--no-composer",
-        "--offline",   "--org",
-        "--url",       "--vendor",
+        "--desc",        "--dry-run", "-n",
+        "--help",        "-h",        "--namespace",
+        "--no-composer", "--offline", "--org",
+        "--url",         "--vendor",
     };
     for (accepted) |flag| {
         try testing.expect(util.unknownFlag(&.{flag}, &known_flags) == null);

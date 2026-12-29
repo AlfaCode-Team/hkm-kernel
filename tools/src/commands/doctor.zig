@@ -513,8 +513,8 @@ fn projectSection(
 
     const autoload = try std.fmt.allocPrint(allocator, "{s}/vendor/autoload.php", .{root});
     const has_vendor = util.fileExists(io, autoload);
-    out.item("vendor/autoload.php", if (has_vendor) OK else "MISSING — run composer install");
-    if (!has_vendor) rep.fail("composer install in the project — nothing boots without vendor/autoload.php");
+    out.item("vendor/autoload.php", if (has_vendor) OK else "MISSING — run hkm ppkg install");
+    if (!has_vendor) rep.fail("hkm ppkg install in the project — nothing boots without vendor/autoload.php");
 
     // ── .env, and what the enabled plugins require of it ────────────────────
     const env_path = try std.fmt.allocPrint(allocator, "{s}/.env", .{root});
@@ -861,7 +861,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         out.item("src/", mark(util.dirExists(cwd, io, src_dir)));
 
         // The first-party packages are composer PATH repositories. When they are
-        // absent, `composer install` fails outright rather than degrading — so
+        // absent, `ppkg install` fails outright rather than degrading — so
         // this is worth naming individually.
         const mods = [_][]const u8{ "bind-it", "php-io-cli", "let-migrate", "http" };
         var missing_mods: usize = 0;
@@ -872,7 +872,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         out.item("modules/ (4 first-party)", if (missing_mods == 0)
             OK
         else
-            try std.fmt.allocPrint(allocator, "{d} MISSING — composer install will fail", .{missing_mods}));
+            try std.fmt.allocPrint(allocator, "{d} MISSING — ppkg install will fail", .{missing_mods}));
         if (missing_mods > 0) {
             rep.fail("first-party modules missing — reinstall the bundle, or: git submodule update --init");
         }
@@ -884,7 +884,7 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
             rep.fail(try std.fmt.allocPrint(allocator, "install dependencies: cd {s} && ./install.sh", .{home}));
         }
 
-        out.item("root writable", if (util.canWrite(io, home)) "yes" else "no — composer install will fail here");
+        out.item("root writable", if (util.canWrite(io, home)) "yes" else "no — ppkg install will fail here");
         if (!util.canWrite(io, home)) {
             rep.hint("kernel root is not writable by you (a root-owned /opt install?) — prefer a user install");
         }
@@ -957,13 +957,12 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         rep.fail("install PHP >= 8.4  (Debian: sudo apt install php8.4-cli)");
     }
 
-    const composer_path = findOnPath(allocator, io, env, "composer");
-    out.item("composer", composer_path orelse "absent — needed only to build vendor/");
-    if (composer_path == null and !vendor_ok) {
-        // The kernel's install.sh downloads composer.phar when composer is not
-        // installed, so this is a hint rather than a hard failure.
-        rep.hint("no composer — the kernel's install.sh will fetch composer.phar instead");
-    }
+    // No composer row, and no probe for one. The resolver is COMPILED INTO this
+    // binary (modules/hkm-ppkg via tools/build.zig), so there is nothing on PATH
+    // to find and nothing a machine can be missing. Reporting a tool the kernel
+    // no longer uses would send people to install it for no reason — and this
+    // command is meant to be the single authority on what is actually required.
+    out.item("package manager", "ppkg, built in — `hkm ppkg --version`");
 
     out.item("git", findOnPath(allocator, io, env, "git") orelse "absent — needed by `hkm plugins` git sources");
     out.item("node", findOnPath(allocator, io, env, "node") orelse "absent — needed by `hkm ui` (frontend only)");

@@ -26,6 +26,8 @@ const util = @import("util.zig");
 const store = @import("plugin_store.zig");
 const run_cmd = @import("../commands/run.zig");
 const testenv = @import("ppkg/testenv.zig");
+// The hosted package manager itself; pkg_* below are its library pieces.
+const pkgmgr = @import("pkg.zig");
 const pkg_manifest = @import("ppkg").manifest;
 const pkg_autoload = @import("ppkg").autoload;
 const pkg_layout = @import("ppkg").layout;
@@ -267,7 +269,8 @@ const Verdict = enum {
 ///   1. `pkg/testenv` writes a bootstrap that borrows the KERNEL's autoloader —
 ///      which already holds phpunit and every Packagist package — and layers the
 ///      plugin's own PSR-4 rules over it. No network, no resolution, ~0.1s.
-///   2. `composer install` inside the plugin, as before.
+///   2. `ppkg install` inside the plugin — the package manager compiled into
+///      this binary, so there is no external tool to find.
 ///
 /// Route 1 is skipped, not forced, whenever it cannot be trusted: no kernel with
 /// a built vendor/, no phpunit in it, or a test dependency with no checkout on
@@ -282,8 +285,9 @@ fn runPluginTests(allocator: std.mem.Allocator, io: Io, env: *EnvMap, dir: []con
 
     prompt.muted(std.fmt.allocPrint(allocator, "{s}: resolving test dependencies…", .{name}) catch name);
 
-    var composer = [_][]const u8{ "composer", "install", "--no-interaction", "--no-progress", "--working-dir", dir };
-    const cinstall = run_cmd.spawnWait(io, env, &composer) catch return .unavailable;
+    const cinstall = pkgmgr.run(allocator, io, env, dir, &.{
+        "install", "--no-interaction", "--no-progress",
+    }) catch return .unavailable;
     if (cinstall != 0) return .blocked;
 
     const phpunit = std.fs.path.join(allocator, &.{ dir, "vendor", "bin", "phpunit" }) catch return .unavailable;
@@ -398,8 +402,8 @@ fn stripDevArtefacts(io: Io, allocator: std.mem.Allocator, dir: []const u8) void
 ///
 /// Generated natively when possible — `pkg/autoload` produces byte-identical
 /// output to `composer dump-autoload` for this tree and does it without starting
-/// a PHP process. Composer remains the fallback for a vendor/ this cannot read
-/// (no `installed.json`, e.g. a tree Composer has never built).
+/// a PHP process. `ppkg autoload`, in-process, is the fallback for a vendor/
+/// this cannot read (no `installed.json`, e.g. a tree never built yet).
 pub fn refreshAutoload(allocator: std.mem.Allocator, io: Io, env: *EnvMap, pluginsDir: []const u8) void {
     const kernel_root = util.parentOf(pluginsDir) orelse return;
     const composer_json = std.fs.path.join(allocator, &.{ kernel_root, "composer.json" }) catch return;
@@ -407,8 +411,9 @@ pub fn refreshAutoload(allocator: std.mem.Allocator, io: Io, env: *EnvMap, plugi
 
     if (nativeAutoload(allocator, io, kernel_root)) return;
 
-    var argv = [_][]const u8{ "composer", "dump-autoload", "--no-interaction", "--working-dir", kernel_root };
-    _ = run_cmd.spawnWait(io, env, &argv) catch {};
+    _ = pkgmgr.run(allocator, io, env, kernel_root, &.{
+        "autoload", "--no-interaction",
+    }) catch {};
 }
 
 /// Regenerate `<root>/vendor/composer/autoload_*.php`. False when the tree does

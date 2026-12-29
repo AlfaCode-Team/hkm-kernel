@@ -30,13 +30,18 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          tools: composer
+          tools: none
           extensions: mbstring, curl, pdo, pdo_sqlite, openssl, fileinfo, zip, intl
           coverage: none
+      # ppkg replaces Composer here. composer.json and composer.lock are
+      # unchanged — ppkg reads Composer's own manifest and lock — so this swaps
+      # the tool, not the format. Pinned in tools/.ppkg-version.
+      - name: Setup ppkg (pinned)
+        run: ./tools/ci/setup-ppkg.sh
       - name: Validate composer.json
-        run: composer validate --no-check-publish --no-check-all
+        run: ppkg validate --no-check-publish --no-check-all
       - name: Install dependencies
-        run: composer install --no-interaction --no-progress
+        run: ppkg install --no-interaction --no-progress
       - name: Run test suite
         run: vendor/bin/phpunit --no-coverage
 
@@ -79,7 +84,7 @@ jobs:
         run: ./tools/ci/setup-zig.sh
         env: { ZIG_DIST_URL: "${{ vars.ZIG_DIST_URL }}" }
       - uses: shivammathur/setup-php@v2
-        with: { php-version: "8.4", tools: composer }
+        with: { php-version: "8.4", tools: none }
       - name: Bundle (windows)
         run: VERSION=0.0.1 ./tools/bundle.sh windows
       - uses: actions/upload-artifact@v7

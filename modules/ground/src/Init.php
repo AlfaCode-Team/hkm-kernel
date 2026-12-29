@@ -210,7 +210,7 @@ final class Init
                   php-version: "8.4"
                   extensions: pdo_mysql, pdo_pgsql, pdo_sqlite, mbstring, intl
 
-              - run: composer install --no-interaction --prefer-dist
+              - run: hkm ppkg install --no-interaction --prefer-dist
 
               - name: Static checks
                 run: vendor/bin/ground check --here
