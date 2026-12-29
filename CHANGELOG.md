@@ -4,11 +4,13 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.24.1] - 2026-12-29
+## [1.24.1] - 2026-12-30
 
 ### Changed
 
-- **Composer is gone; the kernel resolves PHP dependencies with ppkg.**
+- **Composer is gone on Linux, macOS and FreeBSD; the kernel resolves PHP
+  dependencies with ppkg there. Windows still installs with Composer** — see the
+  exception below, which is deliberate and documented rather than overlooked.
   `composer.json` and `composer.lock` are **unchanged** — ppkg reads Composer's
   own manifest and lock, so this swaps the program, not the format. A plain
   `composer install` still works for anyone who has Composer and prefers it;
@@ -33,17 +35,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     scaffold and resolve with nothing else present, and `hkm install` and
     `hkm ppkg install` are now the same code on the same manifest rather than two
     resolvers that could disagree about one lock file.
-  - **Installers.** `install-kernel.sh`, `install.bat` and the MSI's
-    `setup-runtime.ps1` fetch a checksum-verified `ppkg` instead of bootstrapping
-    `composer.phar`. On Windows this removes the failure the bootstrap was known
-    for: `composer.phar` needed a working `php.exe` with `ext-zip` and
-    `ext-openssl` merely to unpack itself, which is the step `install.bat` kept
-    dying on. `ppkg` is native and needs no PHP at all, so it now runs *before*
-    php.ini is configured.
+  - **Installers.** `install-kernel.sh` fetches a checksum-verified `ppkg`
+    instead of bootstrapping `composer.phar`. `ppkg` is native and needs no PHP
+    at all, so it runs *before* php.ini is configured.
   - **Packaging.** The Debian `Recommends` drops `composer`; the Homebrew formula
-    drops `depends_on "composer"`; the MSI puts `ppkg\` on PATH in place of
-    `composer\`. Uninstall still removes `composer.phar` and `composer\`, because
-    upgrading from an older release leaves them behind.
+    drops `depends_on "composer"`; the MSI adds `ppkg\` to PATH beside
+    `composer\`. Uninstall removes `composer.phar`, `composer\` and `ppkg\`.
+
+  **Windows is the exception, and it is not a small one.** `install.bat` and the
+  MSI's `setup-runtime.ps1` still do the dependency install with **Composer**.
+  They fetch and verify `ppkg` too — its read-only commands work, and `hkm ppkg`
+  should be the build this kernel was tested against — but the resolve is
+  Composer's there.
+
+  ppkg's install path *is* implemented for Windows: `.bat` launchers beside
+  `vendor/bin/*`, `config.bin-compat` for all four values, `scripts` through
+  `cmd.exe`, `;` in `PATH`, the project root resolved through ntdll. But it has
+  never been EXECUTED on Windows. ppkg's own `compat` finding says exactly that
+  and says to use Composer for `install` and `update` on that machine. This
+  release first ignored it; the MSI job's install then failed, and said nothing
+  about why, because the script discarded ppkg's output. Both halves are fixed:
+  the resolve is Composer's again, and **every line the resolver prints now lands
+  in `%TEMP%\hkm-kernel-setup.log`**, the file the failure message points at and
+  the one CI uploads. So the `composer.phar` bootstrap problem — the phar needing
+  `ext-zip` and `ext-openssl` merely to unpack itself — is **still unsolved on
+  Windows**, and stays that way until somebody runs ppkg's install path on a real
+  Windows machine.
   - **`hkm doctor` no longer probes for composer.** The resolver is part of the
     binary, so it cannot be absent, and reporting a tool the kernel does not use
     would send people to install it for no reason.

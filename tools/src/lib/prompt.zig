@@ -115,10 +115,23 @@ pub fn sink() ppkg.report.Sink {
 }
 
 test "the launcher's sink covers every field report defines" {
-    const s = sink();
-    const default = (ppkg.report.Sink{});
+    // Compared at COMPTIME, which is the whole point of the `comptime` below.
+    //
+    // At RUNTIME this comparison is not a reliable identity test: an optimised
+    // build may give two functions with identical machine code one address.
+    // ReleaseSafe folded `ask` onto report's `ignoreAsk` and turned this test
+    // red on both CI hosts while Debug stayed green — in a TEST binary nothing
+    // calls `prompt.init`, so `out_io` is null, `ask` reduces to `return null`,
+    // and that is `ignoreAsk` byte for byte. The launcher itself calls `init`
+    // before `report.use`, so there the two are different code and no fold is
+    // possible; the defect was in the test, not in the sink.
+    //
+    // Comptime compares function IDENTITY, before any codegen, so it answers
+    // the question actually being asked: is any member left at its default?
+    const s = comptime sink();
+    const default = comptime ppkg.report.Sink{};
     inline for (@typeInfo(ppkg.report.Sink).@"struct".field_names) |name| {
-        try std.testing.expect(@field(s, name) != @field(default, name));
+        comptime std.debug.assert(@field(s, name) != @field(default, name));
     }
 }
 

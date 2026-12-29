@@ -13,18 +13,27 @@
 
   WHAT GOES WHERE (all inside the install folder, so the MSI owns its removal):
     php\        a private PHP 8.4, its php.ini made by install-php-check.php
-    ppkg\       ppkg.exe, the package manager that builds vendor\
-    hkm-kernel\vendor\   ppkg install --no-dev
+    ppkg\       ppkg.exe, for the read-only package commands
+    composer\   composer.phar + composer.bat that runs it with that PHP
+    hkm-kernel\vendor\   composer install --no-dev
 
-  ppkg replaces Composer here. composer.json and composer.lock are unchanged -
-  ppkg reads Composer's own manifest and lock - so this swaps the program, not
-  the format. ppkg.exe is native and needs no PHP of its own, so unlike the
-  composer.phar it replaced it does not depend on the private PHP above having
-  ext-zip and ext-openssl switched on before it can run.
+  WINDOWS KEEPS COMPOSER FOR THE RESOLVE, and only Windows. Everywhere else the
+  kernel installs with ppkg. ppkg's install path IS implemented for Windows -
+  .bat launchers, cmd.exe for scripts, ';' in PATH, the project root through
+  ntdll - but it has never been EXECUTED on Windows; ppkg's own `compat` finding
+  says so, and says to use Composer for `install` and `update` on this machine.
+  The first CI run that ignored that advice failed. ppkg is still installed here
+  because its read-only commands do work, and because `hkm ppkg` should resolve
+  to the build this kernel was tested against. Move the resolve over once
+  somebody has run ppkg's install path on a real Windows machine.
 
-  The MSI itself puts the install folder, php\ and ppkg\ on the user PATH
-  and sets HKM_PHP_BIN to php\php.exe, so `hkm` uses this PHP even when an older
-  one comes first on PATH.
+  So the composer.phar bootstrap problem is NOT solved on Windows: the phar
+  needs this private PHP to have ext-zip and ext-openssl switched on before it
+  can unpack itself, which is why step 2 runs before step 4.
+
+  The MSI itself puts the install folder, php\, ppkg\ and composer\ on the user
+  PATH and sets HKM_PHP_BIN to php\php.exe, so `hkm` uses this PHP even when an
+  older one comes first on PATH.
 
   A log of every run is kept at %TEMP%\hkm-kernel-setup.log: if the install
   rolls back, that file says why.
@@ -52,6 +61,14 @@ $VcRedistUrl = 'https://aka.ms/vs/17/release/vc_redist.x64.exe'
 # hkm-kernel\.ppkg-version (from tools/.ppkg-version), so CI and an installed
 # machine cannot drift apart.
 $PpkgRepo = if ($env:HKM_PPKG_REPO) { $env:HKM_PPKG_REPO } else { 'AlfaCode-Team/hkm-ppkg' }
+# Composer is still what INSTALLS on Windows. ppkg's install path is implemented
+# for Windows - .bat launchers, cmd.exe for scripts, ';' in PATH, the project
+# root through ntdll - but it has never been EXECUTED there, and its own `compat`
+# finding says so and says to use Composer for `install` and `update` on this
+# machine. The first CI run that tried it failed. So ppkg is installed here for
+# the read-only commands, which do work, and Composer does the resolve until
+# somebody runs ppkg's install path on a real Windows machine.
+$ComposerUrl = 'https://getcomposer.org/download/latest-stable/composer.phar'
 
 # The MSI passes "[INSTALLFOLDER]." - a bare trailing backslash before the
 # closing quote would escape it. GetFullPath folds the "\." away.
@@ -59,6 +76,7 @@ $Dir = [IO.Path]::GetFullPath($Dir.Trim('"'))
 $Kernel = Join-Path $Dir 'hkm-kernel'
 $PhpDir = Join-Path $Dir 'php'
 $PpkgDir = Join-Path $Dir 'ppkg'
+$ComposerDir = Join-Path $Dir 'composer'
 $Php = Join-Path $PhpDir 'php.exe'
 $Log = Join-Path $env:TEMP 'hkm-kernel-setup.log'
 
@@ -103,9 +121,9 @@ function Test-PhpOk {
 if ($Remove) {
     Say "removing the downloaded runtime from $Dir"
     Remove-Tree (Join-Path $Kernel 'vendor')
-    # composer.phar and composer\ are still removed: upgrading from a release
-    # that used the Composer bootstrap leaves both behind, and this script is
-    # what the old version's uninstall runs.
+    # composer\ is what step 4 created. composer.phar at the kernel root is from
+    # an older release that bootstrapped it there, and is removed too, because
+    # this script is what that version's uninstall runs.
     Remove-Item -LiteralPath (Join-Path $Kernel 'composer.phar') -Force -ErrorAction SilentlyContinue
     Remove-Tree (Join-Path $Dir 'composer')
     Remove-Tree $PpkgDir
@@ -211,14 +229,34 @@ try {
     & $ppkg --version 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "$ppkg does not run" }
 
-    # ── 4. The kernel's PHP dependencies ───────────────────────────────────
+    # ── 4. Composer, which is what resolves on Windows ──────────────────────
+    New-Item -ItemType Directory -Path $ComposerDir -Force | Out-Null
+    $phar = Join-Path $ComposerDir 'composer.phar'
+    if (-not (Test-Path -LiteralPath $phar)) { Get-File $ComposerUrl $phar }
+    # composer.bat runs Composer with THIS PHP, whatever `php` PATH finds first.
+    Set-Content -LiteralPath (Join-Path $ComposerDir 'composer.bat') -Encoding Ascii -Value @(
+        '@echo off',
+        '"%~dp0..\php\php.exe" "%~dp0composer.phar" %*'
+    )
+
+    # ── 5. The kernel's PHP dependencies ───────────────────────────────────
     Say "installing the kernel's PHP dependencies (a few minutes on a first install)"
-    # COMPOSER_ALLOW_SUPERUSER and COMPOSER_NO_INTERACTION are NOT set: ppkg
-    # reads neither (verified against its source). It does not refuse to run
-    # elevated, and --no-interaction below is the explicit form.
-    & $ppkg install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-progress --working-dir $Kernel
-    if ($LASTEXITCODE -ne 0) { Fail "ppkg install failed with exit code $LASTEXITCODE (see above)" }
-    if (-not (Test-Path -LiteralPath (Join-Path $Kernel 'vendor\autoload.php'))) { Fail "ppkg finished but vendor\autoload.php is missing" }
+    $env:COMPOSER_ALLOW_SUPERUSER = '1'
+    $env:COMPOSER_NO_INTERACTION = '1'
+    # Captured, not just echoed. "(see above)" was a lie when this ran under the
+    # MSI: the console is gone by the time anybody reads the log, so a failure
+    # here said only that it failed, and that is exactly how the first Windows
+    # run of ppkg's install path failed without saying why. Every line now lands
+    # in $Log too — the file Fail() points at, and the one CI uploads.
+    & $Php $phar install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-progress --working-dir $Kernel 2>&1 |
+        ForEach-Object {
+            $text = if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() } else { "$_" }
+            Write-Host $text
+            Add-Content -Path $Log -Value ("{0:u} composer: {1}" -f (Get-Date), $text) -ErrorAction SilentlyContinue
+        }
+    # $LASTEXITCODE is the native program's; $? would describe ForEach-Object.
+    if ($LASTEXITCODE -ne 0) { Fail "composer install failed with exit code $LASTEXITCODE (its output is above, and in this log)" }
+    if (-not (Test-Path -LiteralPath (Join-Path $Kernel 'vendor\autoload.php'))) { Fail "composer finished but vendor\autoload.php is missing" }
 
     Say "done - open a new terminal and run: hkm doctor"
     exit 0

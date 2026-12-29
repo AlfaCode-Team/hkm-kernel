@@ -52,16 +52,15 @@ if errorlevel 1 goto :failed
 php "%KERNEL%\install-php-check.php" --redis
 php "%KERNEL%\install-php-check.php" --swoole
 
-REM --- 3. Dependencies (ppkg) --------------------------------------------------
-REM ppkg replaces Composer. composer.json and composer.lock are unchanged -
-REM ppkg reads Composer's own manifest and lock. ppkg is a single native .exe
-REM with no PHP requirement of its own, which is the whole point on Windows:
-REM the composer.phar bootstrap this replaced needed a working php.exe with
-REM ext-zip and ext-openssl before it could even unpack itself, and that is
-REM where install.bat used to fail.
-echo [3/4] Installing PHP dependencies with ppkg (this can take a few minutes)...
-REM No COMPOSER_ALLOW_SUPERUSER: ppkg does not read it (verified against its
-REM source) - it never refuses to run elevated, so there is nothing to allow.
+REM --- 3. Dependencies ---------------------------------------------------------
+REM ppkg is fetched for the read-only package commands, and because `hkm ppkg`
+REM should be the build this kernel was tested against. COMPOSER still does the
+REM RESOLVE, and only on Windows: ppkg's install path is implemented here -
+REM .bat launchers, cmd.exe for scripts, ';' in PATH - but has never been
+REM EXECUTED on Windows, and ppkg's own `compat` finding says to use Composer
+REM for `install` and `update` on this machine. Move the resolve over once
+REM somebody has run that path on a real Windows machine.
+echo [3/4] Installing PHP dependencies (this can take a few minutes)...
 set "PPKG_EXE="
 where ppkg >nul 2>nul
 if not errorlevel 1 set "PPKG_EXE=ppkg"
@@ -112,9 +111,33 @@ del "%PPKG_ZIP%" "SHA256SUMS" >nul 2>nul
 set "PPKG_EXE=.\ppkg.exe"
 
 :ppkg_run
-call %PPKG_EXE% install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+REM Only that it runs. The resolve below is Composer's.
+call %PPKG_EXE% --version >nul 2>nul
+if errorlevel 1 goto :ppkg_download_failed
+
+set "COMPOSER_ALLOW_SUPERUSER=1"
+where composer >nul 2>nul
+if errorlevel 1 goto :composer_phar
+REM composer is composer.bat on Windows: without CALL this script would end
+REM the moment Composer does.
+call composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+if errorlevel 1 goto :composer_failed
+goto :composer_done
+
+:composer_phar
+if exist composer.phar goto :composer_phar_run
+echo       Composer not found - downloading composer.phar...
+php -r "copy('https://getcomposer.org/installer', 'composer-setup.php') or exit(1);"
+if errorlevel 1 goto :composer_download_failed
+php composer-setup.php --quiet
+set "SETUP_RC=%errorlevel%"
+del composer-setup.php >nul 2>nul
+if not "%SETUP_RC%"=="0" goto :composer_download_failed
+:composer_phar_run
+php composer.phar install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 if errorlevel 1 goto :composer_failed
 
+:composer_done
 if not exist "vendor\autoload.php" goto :composer_failed
 
 REM --- 4. PATH -----------------------------------------------------------------
@@ -190,8 +213,15 @@ goto :error_end
 
 :composer_failed
 echo.
-echo  ERROR: ppkg did not finish installing the dependencies. Read the ppkg
+echo  ERROR: Composer did not finish installing the dependencies. Read the
 echo  output above, fix the cause, and run install.bat again.
+goto :error_end
+
+:composer_download_failed
+echo.
+echo  ERROR: could not download Composer. Check the internet connection (and any
+echo  proxy), or install Composer from https://getcomposer.org/download/ and run
+echo  install.bat again.
 goto :error_end
 
 :failed

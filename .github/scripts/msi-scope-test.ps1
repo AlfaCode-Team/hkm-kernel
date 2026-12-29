@@ -7,7 +7,7 @@
   Checks that the files, PATH and HKM_PHP_BIN landed in that scope's places
   and nowhere else, that `hkm --version` and `hkm doctor` pass, that every
   extension the installer turns on is loaded, and that the uninstall takes the
-  downloaded runtime (php\, ppkg\, vendor\) away again.
+  downloaded runtime (php\, ppkg\, composer\, vendor\) away again.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Msi,

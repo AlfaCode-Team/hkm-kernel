@@ -17,7 +17,10 @@
 </p>
 
 It ships as a **native cross-platform CLI** (`hkm`) built with Zig, so you install and
-upgrade it like a Go/Rust binary — no Composer needed to get started.
+upgrade it like a Go/Rust binary — no Composer needed to get started on Linux,
+macOS or FreeBSD, where the resolver (**ppkg**) is compiled into `hkm` itself.
+On Windows the dependency install is still Composer's, because ppkg's install
+path has not yet been run on that platform.
 
 ---
 
@@ -81,7 +84,7 @@ The north-star goals that guide every decision in this repo:
 | **Runtime-enforced isolation** | One module, one domain. Modules cannot reach into each other's internals; the container throws if they try. |
 | **A dependency-free kernel** | The core should carry no vendor coupling. Request/Response/uploads become pure value objects (see *cooking*, below). |
 | **Infrastructure independence** | The kernel defines *ports*; the project supplies adapters (MySQL, Redis, S3, SMTP…). Swap them without touching domain code. |
-| **Install like a binary** | `hkm` is a native cross-platform launcher — no Composer required to get started, upgradeable in place. |
+| **Install like a binary** | `hkm` is a native cross-platform launcher, upgradeable in place — no Composer required on Linux, macOS or FreeBSD (Windows still resolves with Composer). |
 | **Batteries, not a monolith** | Auth, Users, Tenancy, OAuth2, Mail, and more ship as opt-in first-party plugins, each owning exactly one domain. |
 
 ---

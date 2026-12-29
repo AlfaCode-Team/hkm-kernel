@@ -29,6 +29,7 @@
 const std = @import("std");
 const ppkg = @import("ppkg");
 const build_info = @import("build_info");
+const prompt = @import("prompt.zig");
 
 const Io = std.Io;
 const EnvMap = std.process.Environ.Map;
@@ -57,6 +58,30 @@ fn options(allocator: std.mem.Allocator, env: *EnvMap) ppkg.cli.Options {
 /// `args` is the command and its flags WITHOUT `--working-dir`, which is
 /// appended here: no caller should have to remember that ppkg does not take
 /// the directory from the process.
+/// `install` and `update` do not run on Windows, and say so instead of trying.
+///
+/// ppkg's install path IS implemented for Windows — `.bat` launchers beside
+/// `vendor/bin/*`, `config.bin-compat`, `scripts` through `cmd.exe`, `;` in
+/// `PATH`, the project root through ntdll — but it has never been EXECUTED
+/// there, and ppkg's own `compat` finding says so and says to use Composer for
+/// `install` and `update` on that machine. v1.24.1 first ignored that: the MSI
+/// installer called it, the install failed, and the script had discarded the
+/// output, so the failure said nothing about why.
+///
+/// A refusal is the point. The alternative is not "it might work" — it is the
+/// same silent failure, inside `hkm new` or `hkm upgrade`, where there is no CI
+/// job watching. Nothing here is Windows-only code to maintain: delete this
+/// function once somebody has run ppkg's install path on a real Windows machine.
+/// The host enters as a VALUE, not as `builtin.os.tag`, so both branches are
+/// reachable from a test on either platform — the same reason `bin.zig` and
+/// `compat.zig` take their host as an argument.
+fn refusedOn(windows: bool, args: []const []const u8) bool {
+    if (!windows) return false;
+    if (args.len == 0) return false;
+    const cmd = args[0];
+    return std.mem.eql(u8, cmd, "install") or std.mem.eql(u8, cmd, "update");
+}
+
 pub fn run(
     allocator: std.mem.Allocator,
     io: Io,
@@ -64,6 +89,14 @@ pub fn run(
     dir: []const u8,
     args: []const []const u8,
 ) !u8 {
+    if (refusedOn(@import("builtin").os.tag == .windows, args)) {
+        prompt.err("ppkg does not install or update on Windows yet.");
+        prompt.muted("  The code is there, but it has never been run on Windows, so it is not trusted.");
+        prompt.muted("  Use Composer for this step:  composer install   (or composer update)");
+        prompt.muted("  Everything else about ppkg works here, including `hkm ppkg` read-only commands.");
+        return 1;
+    }
+
     var argv = try std.ArrayList([]const u8).initCapacity(allocator, args.len + 2);
     defer argv.deinit(allocator);
     argv.appendSliceAssumeCapacity(args);
@@ -134,6 +167,24 @@ pub fn update(
         }
     }
     return run(allocator, io, env, dir, args.items);
+}
+
+test "install and update are refused on windows, and nothing else is" {
+    // Both branches, on whichever host runs this.
+    try std.testing.expect(refusedOn(true, &.{"install"}));
+    try std.testing.expect(refusedOn(true, &.{"update"}));
+    try std.testing.expect(refusedOn(true, &.{ "install", "--no-dev" }));
+
+    // The read-only commands DO work on Windows and must not be caught.
+    for ([_][]const u8{ "validate", "audit", "show", "outdated", "autoload", "licenses" }) |cmd| {
+        try std.testing.expect(!refusedOn(true, &.{cmd}));
+    }
+    // An empty argv is not a command to refuse.
+    try std.testing.expect(!refusedOn(true, &.{}));
+
+    // And nothing is refused anywhere else.
+    try std.testing.expect(!refusedOn(false, &.{"install"}));
+    try std.testing.expect(!refusedOn(false, &.{"update"}));
 }
 
 test "offline leaves the environment as it found it" {

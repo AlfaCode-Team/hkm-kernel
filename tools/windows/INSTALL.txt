@@ -8,9 +8,10 @@ HKM Kernel - Windows
        extracted to C:\php, with C:\php added to PATH
      - choco install php
      - winget install PHP.PHP.8.4
-   Then open a NEW terminal so PATH is fresh. No Composer is needed anywhere:
-   install.bat fetches ppkg, the package manager, when it is missing, and
-   verifies its checksum before using it.
+   Then open a NEW terminal so PATH is fresh. install.bat fetches ppkg, the
+   package manager, when it is missing, and verifies its checksum before using
+   it. On Windows the dependency install itself is still done by Composer:
+   install.bat uses one already on PATH, or downloads composer.phar.
 
 3. Run the installer (double-click it, or from a terminal):
        C:\hkm\hkm-kernel\install.bat

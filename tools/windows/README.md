@@ -15,11 +15,11 @@ hkm-kernel-win/
 
 | File | Used by | Job |
 |---|---|---|
-| `install.bat` | the zip | check PHP ≥ 8.4.1, fix `php.ini`, `ppkg install`, add `hkm` to the user PATH |
+| `install.bat` | the zip | check PHP ≥ 8.4.1, fix `php.ini`, fetch ppkg, `composer install`, add `hkm` to the user PATH |
 | `install-php-check.php` | both | turn on the required and optional extensions in `php.ini`; `--check` reports them; `--redis` / `--swoole` download `php_redis.dll` / `php_swoole.dll` |
 | `INSTALL.txt` | the zip | the zip's how-to |
 | `msi/Package.wxs`, `msi/HkmKernel.wixproj` | the `.msi` | the WiX 6.0.2 package |
-| `msi/setup-runtime.ps1` | the `.msi` | download PHP + ppkg, run `ppkg install`; `-Remove` undoes it |
+| `msi/setup-runtime.ps1` | the `.msi` | download PHP + ppkg + Composer, run `composer install`; `-Remove` undoes it |
 | `msi/build-msi.ps1` | CI / you | build the `.msi` from a staged payload |
 | `msi/License.rtf` | the `.msi` | the MIT licence page, made from `/LICENSE` |
 
@@ -45,7 +45,7 @@ per-user-only MSIs (1.22.5 and older) finds and replaces.
 Linux: each user should run `hkm-config check` once, so their project list lives in their
 own `%LOCALAPPDATA%\HKM\data`.
 
-The MSI cannot carry PHP, ppkg or `vendor\`, so a deferred custom action runs
+The MSI cannot carry PHP, ppkg, Composer or `vendor\`, so a deferred custom action runs
 `setup-runtime.ps1` after `InstallFiles`. That script:
 
 1. downloads the latest PHP 8.4 x64 NTS zip from windows.php.net into `php\`. It skips the
@@ -69,13 +69,19 @@ The MSI cannot carry PHP, ppkg or `vendor\`, so a deferred custom action runs
    OpenSwoole has no Windows build at all.
 4. downloads `ppkg.exe` into `ppkg\` — the version pinned in `hkm-kernel\.ppkg-version`,
    verified against the release's `SHA256SUMS` before it is unpacked, and refused outright
-   on a mismatch. No `composer.bat` shim is written: `ppkg.exe` is native and needs no PHP
-   of its own, which is why it can run before the private PHP's extensions are configured
-5. runs `ppkg install --no-dev --optimize-autoloader` in `hkm-kernel\`
+   on a mismatch. It is here for the read-only package commands, and so that `hkm ppkg` is
+   the build this kernel was tested against
+5. downloads `composer.phar` into `composer\` with a `composer.bat` that runs it with the
+   private PHP, and runs `composer install --no-dev --optimize-autoloader` in `hkm-kernel\`.
+   **The resolve is Composer's on Windows, and only on Windows.** ppkg's install path is
+   implemented for Windows, but has never been EXECUTED there — ppkg's own `compat` finding
+   says so and says to use Composer for `install` and `update` on this machine. That also
+   means the `composer.phar` bootstrap still needs `ext-zip` and `ext-openssl`, which is why
+   step 2 configures `php.ini` first
 
 Any failure exits 1 and the MSI rolls back. A rollback action, and an uninstall action that
 does not run during an upgrade, call the script with `-Remove`. That deletes `php\`,
-`ppkg\` and `vendor\` with `rd /s`, which does not follow the junctions a path repository makes
+`ppkg\`, `composer\` and `vendor\` with `rd /s`, which does not follow the junctions a path repository makes
 into `modules\`. Everything is logged to `%TEMP%\hkm-kernel-setup.log`.
 
 Every custom action comes twice, conditioned on the scope: impersonated (as the person
@@ -86,7 +92,7 @@ write to Program Files) for "everyone". A per-machine install therefore logs to
 The MSI itself writes the environment through `<Environment>`, so uninstall removes exactly
 these entries:
 
-- `PATH` += `HKM\`, `HKM\php`, `HKM\ppkg` (appended): the user's PATH for "just me",
+- `PATH` += `HKM\`, `HKM\php`, `HKM\ppkg`, `HKM\composer` (appended): the user's PATH for "just me",
   the machine's for "everyone" (two components, exactly one of which installs)
 - `HKM_PHP_BIN` = `HKM\php\php.exe`. The launcher prefers it over `php` on PATH, and the
   machine PATH comes before the user one.
