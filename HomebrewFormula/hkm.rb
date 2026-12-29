@@ -64,7 +64,16 @@ class Hkm < Formula
     # with no env var and no config file — the same relative layout
     # tools/install.sh produces.
     kernel = libexec/"lib/hkm-kernel"
-    kernel.install Dir["HKM.app/Contents/Resources/opt/hkm-kernel/*"]
+    # The brace pattern, not a bare `*`: `Dir[...]` with `*` does NOT match
+    # dotfiles, and this bundle has one that decides whether the install works
+    # at all — `.ppkg-version`, the ppkg pin that `install.sh` below reads.
+    # v1.24.1 shipped that file for the first time and `brew upgrade hkm` died
+    # on "no .ppkg-version in this bundle": the glob had been correct only for
+    # as long as nothing in the bundle began with a dot, and it dropped the new
+    # file in silence. `{.[^.]*,*}` takes dotfiles too and matches neither `.`
+    # nor `..`. The other installers were never affected — install.sh and
+    # install-macos.sh `cp -R` the directory itself.
+    kernel.install Dir["HKM.app/Contents/Resources/opt/hkm-kernel/{.[^.]*,*}"]
     (libexec/"bin").install "HKM.app/Contents/MacOS/hkm",
                             "HKM.app/Contents/MacOS/hkm-config"
 
