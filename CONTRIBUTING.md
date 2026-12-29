@@ -74,14 +74,20 @@ native launcher — the pinned [Zig](tools/.zig-version) toolchain.
 ```bash
 git clone --recurse-submodules git@github.com:AlfaCode-Team/php-service-platform.git
 cd php-service-platform
-composer install                 # also wires the git hooks (core.hooksPath=.githooks)
+hkm ppkg install                 # also wires the git hooks (core.hooksPath=.githooks)
 vendor/bin/phpunit               # run the test suite
 ```
 
-> `composer install` sets `core.hooksPath=.githooks` for you, on every OS (the
+> **ppkg, not Composer.** `composer.json` and `composer.lock` are unchanged —
+> ppkg reads Composer's own manifest and lock, so nothing about the format
+> moved. The kernel no longer requires Composer anywhere, and `hkm` has ppkg
+> compiled in, so there is nothing extra to install. Plain `composer install`
+> still works if you have it and prefer it.
+>
+> `hkm ppkg install` sets `core.hooksPath=.githooks` for you, on every OS (the
 > hook is a `@php -r` one-liner, so it also works under `cmd.exe`). It does
 > nothing outside a git checkout, which is what lets the same `composer.json`
-> install cleanly from a release bundle. If you skip Composer, run
+> install cleanly from a release bundle. If you skip the install, run
 > `git config core.hooksPath .githooks` manually so the commit hooks are active.
 
 ---

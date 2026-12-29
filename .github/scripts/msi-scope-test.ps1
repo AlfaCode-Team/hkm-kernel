@@ -7,7 +7,7 @@
   Checks that the files, PATH and HKM_PHP_BIN landed in that scope's places
   and nowhere else, that `hkm --version` and `hkm doctor` pass, that every
   extension the installer turns on is loaded, and that the uninstall takes the
-  downloaded runtime (php\, composer\, vendor\) away again.
+  downloaded runtime (php\, ppkg\, composer\, vendor\) away again.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Msi,
@@ -71,7 +71,7 @@ if ($LASTEXITCODE -ne 0) { throw "an extension the installer turns on is not loa
 Write-Host "== uninstall ($Scope)"
 $rc = Invoke-Msi '/x' "msi-uninstall-$Scope.log"
 if ($rc -ne 0) { throw "msiexec /x exited $rc" }
-foreach ($left in 'php', 'composer', 'hkm.exe', 'hkm-kernel\vendor') {
+foreach ($left in 'php', 'ppkg', 'composer', 'hkm.exe', 'hkm-kernel\vendor') {
     if (Test-Path (Join-Path $dir $left)) { throw "uninstall left $left behind in $dir" }
 }
 if ([Environment]::GetEnvironmentVariable('Path', $target) -like "*$dir*") { throw "uninstall left $dir on the $target PATH" }

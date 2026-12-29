@@ -19,9 +19,12 @@
       1. hkm.exe, hkm-config.exe and the kernel go into that folder
       2. setup-runtime.ps1 downloads a private PHP 8.4 into php\, writes its
          php.ini with the extensions the kernel needs (and redis and swoole),
-         downloads Composer into composer\, and runs composer install for
-         hkm-kernel\vendor\
-      3. the install folder, php\ and composer\ go on PATH, and HKM_PHP_BIN
+         downloads ppkg into ppkg\ and Composer into composer\, and runs
+         composer install for hkm-kernel\vendor\ (ppkg does the read-only
+         package commands; the resolve is Composer's on Windows only, because
+         ppkg's install path has never been executed here
+         unchanged; Composer itself is neither downloaded nor required)
+      3. the install folder, php\, ppkg\ and composer\ go on PATH, and HKM_PHP_BIN
          points hkm at that PHP
 
     Silently:
@@ -121,6 +124,7 @@
                Condition="NOT $(PerMachine)">
       <Environment Id="PathHkm"      Name="PATH" Value="[INSTALLFOLDER]"         Part="last" Action="set" System="no" />
       <Environment Id="PathPhp"      Name="PATH" Value="[INSTALLFOLDER]php"      Part="last" Action="set" System="no" />
+      <Environment Id="PathPpkg"     Name="PATH" Value="[INSTALLFOLDER]ppkg"     Part="last" Action="set" System="no" />
       <Environment Id="PathComposer" Name="PATH" Value="[INSTALLFOLDER]composer" Part="last" Action="set" System="no" />
       <Environment Id="PhpBin"       Name="HKM_PHP_BIN" Value="[INSTALLFOLDER]php\php.exe" Part="all" Action="set" System="no" />
       <RemoveFolder Id="RemoveInstallFolderUser" Directory="INSTALLFOLDER" On="uninstall" />
@@ -131,6 +135,7 @@
                Condition="$(PerMachine)">
       <Environment Id="PathHkmM"      Name="PATH" Value="[INSTALLFOLDER]"         Part="last" Action="set" System="yes" />
       <Environment Id="PathPhpM"      Name="PATH" Value="[INSTALLFOLDER]php"      Part="last" Action="set" System="yes" />
+      <Environment Id="PathPpkgM"     Name="PATH" Value="[INSTALLFOLDER]ppkg"     Part="last" Action="set" System="yes" />
       <Environment Id="PathComposerM" Name="PATH" Value="[INSTALLFOLDER]composer" Part="last" Action="set" System="yes" />
       <Environment Id="PhpBinM"       Name="HKM_PHP_BIN" Value="[INSTALLFOLDER]php\php.exe" Part="all" Action="set" System="yes" />
       <RemoveFolder Id="RemoveInstallFolderMachine" Directory="INSTALLFOLDER" On="uninstall" />
@@ -149,7 +154,7 @@
 
     <!--
       ════════════════════════════════════════════════════════════════════
-      THE RUNTIME: what the MSI cannot carry (PHP, Composer, vendor\).
+      THE RUNTIME: what the MSI cannot carry (PHP, ppkg, Composer, vendor\).
 
       Type 34 (Directory + ExeCommand) running PowerShell, as hospital-cs's
       installer does, and for its reason: the Util extension's QuietExec binary

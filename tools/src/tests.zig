@@ -51,6 +51,7 @@ test {
     _ = @import("constants.zig");
     _ = @import("lib/banner.zig");
     _ = @import("lib/composer_version.zig");
+    _ = @import("lib/pkg.zig");
     _ = @import("lib/env_file.zig");
     _ = @import("lib/install_scope.zig");
     _ = @import("lib/inspector/dashboard.zig");

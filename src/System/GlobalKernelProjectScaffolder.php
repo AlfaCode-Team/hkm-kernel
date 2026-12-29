@@ -138,9 +138,9 @@ project-only code locally.
 ## Quick start
 
 1. Install the kernel globally (once per machine):
-   - `composer global require alfacode-team/php-service-platform`
+   - `hkm ppkg global require alfacode-team/php-service-platform`
 2. Install this project's local dependencies (plugins):
-   - `composer install`
+   - `hkm ppkg install`
 3. Run the CLI:
    - `php app/cli/run.php list`
 4. Serve HTTP with the built-in server:
@@ -164,7 +164,7 @@ This directory **is** the project (flat layout — there is no nested
 ## Adding plugins (composed by THIS project)
 
 ```
-composer require <vendor>/<plugin>
+hkm ppkg require <vendor>/<plugin>
 ```
 
 Then register the plugin's Provider in
@@ -202,7 +202,7 @@ MD;
      * src/) locally, but does NOT require the kernel package — the kernel is
      * resolved from the GLOBAL install by app/bootstrap/kernel-autoload.php.
      *
-     * Add plugins with:  composer require <vendor>/<plugin>
+     * Add plugins with:  hkm ppkg require <vendor>/<plugin>
      * (Plugins must NOT hard-require the kernel package, or Composer will pull a
      * second kernel copy into this project's vendor/.)
      */
@@ -259,7 +259,7 @@ So `src/Support/Clock.php` is `{$ns}\\Support\\Clock`.
 | Where        | Use for                                                         |
 |--------------|-----------------------------------------------------------------|
 | (global kernel) | Framework internals — never project/business logic           |
-| plugins      | Reusable business modules — `composer require` them            |
+| plugins      | Reusable business modules — `hkm ppkg require` them           |
 | `src/`       | Logic specific to THIS project only                            |
 
 Routes live ONLY in a plugin's `module.json` — never here. Wire anything in
@@ -369,7 +369,7 @@ if (!function_exists('hkm_require_kernel_autoload')) {
         }
 
         $msg = "[HKM] Could not load the global kernel autoload.\n"
-            . "Install globally: composer global require alfacode-team/php-service-platform\n"
+            . "Install globally: hkm ppkg global require alfacode-team/php-service-platform\n"
             . "Or set HKM_GLOBAL_AUTOLOAD=/absolute/path/to/vendor/autoload.php\n";
 
         // STDERR only exists under the CLI SAPI; the built-in/web server has no
@@ -457,7 +457,7 @@ declare(strict_types=1);
  * modules and build. projectPath == basePath == the project root, so
  * Paths::var()/logs()/config()/database() all resolve at the root.
  *
- * Add plugins with `composer require <vendor>/<plugin>` then list their
+ * Add plugins with `hkm ppkg require <vendor>/<plugin>` then list their
  * Provider in withModules([...]) below.
  */
 

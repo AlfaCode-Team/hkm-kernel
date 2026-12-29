@@ -19,7 +19,7 @@ declare(strict_types=1);
  *  WHY A CUSTOM AUTOLOAD FILE (the "hybrid global-kernel model")
  * -----------------------------------------------------------------------------
  * In this model the framework kernel is installed ONCE, GLOBALLY (via
- * `composer global require alfacode-team/php-service-platform`) and shared by
+ * `hkm ppkg global require alfacode-team/php-service-platform`) and shared by
  * every project on the machine. Each project keeps ONLY its own plugins and
  * `src/` in a LOCAL `vendor/`. The benefit: many projects, one kernel copy,
  * upgraded in one place.
@@ -36,7 +36,7 @@ declare(strict_types=1);
  *   1. ./vendor/autoload.php                  — this project's local vendor.
  *                                               Always loaded first so plugins +
  *                                               your code register. If you also
- *                                               `composer require` the kernel
+ *                                               `hkm ppkg require` the kernel
  *                                               locally, this alone is enough and
  *                                               the steps below are skipped.
  *   2. $HKM_KERNEL_HOME/vendor/autoload.php   — the installed kernel.
@@ -57,7 +57,7 @@ declare(strict_types=1);
  *  HOW TO CUSTOMISE
  * -----------------------------------------------------------------------------
  *   - Kernel in a non-standard location?      set HKM_GLOBAL_AUTOLOAD=/abs/.../vendor/autoload.php
- *   - Want a fully self-contained project?    `composer require alfacode-team/php-service-platform`
+ *   - Want a fully self-contained project?    `hkm ppkg require alfacode-team/php-service-platform`
  *                                              locally; step 1 then satisfies everything.
  *   - The function is guarded by function_exists() + the class_exists() early
  *     returns, so requiring this file more than once (every entry script does)
@@ -161,7 +161,7 @@ if (!function_exists('hkm_require_kernel_autoload')) {
         // We cannot continue without the framework, and the kernel's own error
         // handling is not installed this early, so report clearly and exit(1).
         $msg = "[PSP] Could not load the global kernel autoload.\n"
-            . "Install globally: composer global require alfacode-team/php-service-platform\n"
+            . "Install globally: hkm ppkg global require alfacode-team/php-service-platform\n"
             . "Or set HKM_GLOBAL_AUTOLOAD=/absolute/path/to/vendor/autoload.php\n";
 
         // STDERR only exists under the CLI SAPI; the web SAPI has no such

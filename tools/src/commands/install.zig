@@ -13,7 +13,7 @@
 //!   3. fix their permissions (writable — a stale root-owned dir from a
 //!      previous container run is a common reason a fresh clone can't boot)
 //!   4. create .env from .env.example and generate APP_KEY if either is missing
-//!   5. `composer install`
+//!   5. `ppkg install`
 //!   6. fetch every plugin the project's own bootstrap wires (mirrors what
 //!      `hkm new` does right after scaffolding — see lib/plugin_provision.zig)
 //!   7. with --production / --owner: chown and chmod the WHOLE project for the
@@ -27,11 +27,12 @@
 //!   hkm install                  # install the project in the current directory
 //!   hkm install ./my-shop        # install a specific path
 //!   hkm install shop             # install a registered project by name
-//!   hkm install --no-install     # skip composer install (e.g. vendor/ is cached)
+//!   hkm install --no-install     # skip ppkg install (e.g. vendor/ is cached)
 
 const std = @import("std");
 const registry = @import("../lib/registry.zig");
 const prompt = @import("../lib/prompt.zig");
+const pkg = @import("../lib/pkg.zig");
 const util = @import("../lib/util.zig");
 const services = @import("../lib/services.zig");
 const plugin_assets = @import("../lib/plugin_assets.zig");
@@ -64,7 +65,7 @@ const Options = struct {
     target: []const u8 = "",
     register: bool = true,
     key: bool = true,
-    /// composer install
+    /// ppkg install
     install: bool = true,
     /// fetch the plugins the project's bootstrap wires
     plugins: bool = true,
@@ -149,13 +150,13 @@ fn printHelp() void {
     prompt.blank();
     prompt.section("What it does");
     prompt.muted("Registers the project, restores the gitignored var/ and userdata/ runtime");
-    prompt.muted("directories with writable permissions, runs composer install, and fetches");
+    prompt.muted("directories with writable permissions, runs ppkg install, and fetches");
     prompt.muted("every plugin the project's bootstrap wires (plugins/ is never committed).");
     prompt.blank();
     prompt.section("Options");
     prompt.item("--no-register", "skip kernel registry registration");
     prompt.item("--no-key", "skip creating .env / generating APP_KEY");
-    prompt.item("--no-install", "skip composer install");
+    prompt.item("--no-install", "skip ppkg install");
     prompt.item("--no-plugins", "skip fetching the bootstrap's plugins");
     prompt.item("--no-chmod", "skip fixing var/ and userdata/ mode bits");
     prompt.item("--verify-plugins", "run each plugin's own test suite while installing (slow)");
@@ -279,9 +280,9 @@ pub fn run(allocator: std.mem.Allocator, io: Io, env: *EnvMap, args: []const []c
         try ensureEnv(allocator, io, root);
     }
 
-    // 5. composer install — pulls the kernel + vendor deps.
+    // 5. ppkg install — pulls the kernel + vendor deps.
     if (opts.install) {
-        try composerInstall(allocator, io, env, root);
+        try installDependencies(allocator, io, env, root);
     }
 
     // 6. fetch every plugin the project's own bootstrap wires, then wire their
@@ -1087,44 +1088,29 @@ fn hasNonEmptyAppKey(content: []const u8) bool {
 }
 
 // --------------------------------------------------------------------------
-// composer
+// dependencies
 // --------------------------------------------------------------------------
 
-/// Run `composer install` inside the project. Inherits stdio so the user sees
-/// progress; a missing/failing composer is a warning, not a hard error — the
-/// rest of `install` (registry, dirs, permissions, plugins) still has value on
-/// its own.
-fn composerInstall(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []const u8) !void {
-    const composer = env.get("HKM_COMPOSER_BIN") orelse "composer";
+/// Run `ppkg install` inside the project, using the package manager compiled
+/// into this binary (lib/pkg.zig). A non-zero exit is a warning, not a hard
+/// error — the rest of `install` (registry, dirs, permissions, plugins) still
+/// has value on its own.
+///
+/// There is no longer a "not found" branch: the resolver is part of this
+/// executable, so it cannot be absent. HKM_COMPOSER_BIN is gone with it — it
+/// pointed at an external Composer, and nothing external is run.
+fn installDependencies(allocator: std.mem.Allocator, io: Io, env: *EnvMap, root: []const u8) !void {
     prompt.note("");
-    prompt.ok("Running composer install…");
+    prompt.ok("Running ppkg install…");
 
-    var child = std.process.spawn(io, .{
-        .argv = &.{ composer, "install", "--no-interaction" },
-        .environ_map = env,
-        .cwd = .{ .path = root },
-        .stdin = .inherit,
-        .stdout = .inherit,
-        .stderr = .inherit,
-    }) catch {
-        prompt.warn("composer not found — skipped. Run `composer install` yourself.");
-        prompt.muted("(override the binary with HKM_COMPOSER_BIN)");
+    const code = pkg.install(allocator, io, env, root, .{}) catch {
+        prompt.warn("ppkg install did not complete cleanly.");
         return;
     };
-
-    const term = child.wait(io) catch {
-        prompt.warn("composer install did not complete cleanly.");
-        return;
-    };
-    switch (term) {
-        .exited => |code| {
-            if (code == 0) {
-                prompt.ok("Dependencies installed");
-            } else {
-                prompt.warn(try std.fmt.allocPrint(allocator, "composer install exited with code {d}.", .{code}));
-            }
-        },
-        else => prompt.warn("composer install was interrupted."),
+    if (code == 0) {
+        prompt.ok("Dependencies installed");
+    } else {
+        prompt.warn(try std.fmt.allocPrint(allocator, "ppkg install exited with code {d}.", .{code}));
     }
 }
 

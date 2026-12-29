@@ -17,7 +17,10 @@
 </p>
 
 It ships as a **native cross-platform CLI** (`hkm`) built with Zig, so you install and
-upgrade it like a Go/Rust binary — no Composer needed to get started.
+upgrade it like a Go/Rust binary — no Composer needed to get started on Linux,
+macOS or FreeBSD, where the resolver (**ppkg**) is compiled into `hkm` itself.
+On Windows the dependency install is still Composer's, because ppkg's install
+path has not yet been run on that platform.
 
 ---
 
@@ -81,7 +84,7 @@ The north-star goals that guide every decision in this repo:
 | **Runtime-enforced isolation** | One module, one domain. Modules cannot reach into each other's internals; the container throws if they try. |
 | **A dependency-free kernel** | The core should carry no vendor coupling. Request/Response/uploads become pure value objects (see *cooking*, below). |
 | **Infrastructure independence** | The kernel defines *ports*; the project supplies adapters (MySQL, Redis, S3, SMTP…). Swap them without touching domain code. |
-| **Install like a binary** | `hkm` is a native cross-platform launcher — no Composer required to get started, upgradeable in place. |
+| **Install like a binary** | `hkm` is a native cross-platform launcher, upgradeable in place — no Composer required on Linux, macOS or FreeBSD (Windows still resolves with Composer). |
 | **Batteries, not a monolith** | Auth, Users, Tenancy, OAuth2, Mail, and more ship as opt-in first-party plugins, each owning exactly one domain. |
 
 ---
@@ -806,11 +809,15 @@ Repositories are at `github.com/AlfaCode-Team/hkm-plugin-<name>`.
 ```bash
 git clone --recurse-submodules git@github.com:AlfaCode-Team/hkm-kernel.git
 cd hkm-kernel
-composer install                           # also wires the git hooks (core.hooksPath=.githooks)
+hkm ppkg install                           # also wires the git hooks (core.hooksPath=.githooks)
 vendor/bin/phpunit                         # run the test suite
 
-# If you skip composer, enable the repo git hooks manually (strips AI co-author
-# trailers from commit messages):
+# ppkg, not composer: it reads this repo's composer.json and composer.lock
+# unchanged. A standalone `ppkg install` works the same; so does `composer
+# install`, if you happen to have Composer and prefer it.
+
+# If you skip the install, enable the repo git hooks manually (strips AI
+# co-author trailers from commit messages):
 git config core.hooksPath .githooks
 
 # Build the native launcher (needs Zig — see tools/.zig-version):
@@ -877,6 +884,15 @@ Scaffolded projects are hardened out of the box:
   module — denied requests never touch business code.
 - Keep secrets (`APP_KEY`, JWT signing keys, DB credentials) out of the CLI config and,
   in production, behind a `SECRETS_PROVIDER`.
+
+---
+
+## Related projects
+
+- [hkm-string](https://github.com/AlfaCode-Team/hkm-string) — PHP's string library in
+  Zig. 141 functions named after the PHP functions they implement, settled against a
+  running PHP 8.6.1 rather than against the manual. Nothing here depends on it; it is
+  for native tooling that has to agree with PHP byte for byte.
 
 ---
 

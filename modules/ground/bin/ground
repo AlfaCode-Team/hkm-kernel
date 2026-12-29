@@ -60,7 +60,7 @@ foreach ([
 }
 
 if ($autoload === null) {
-    fwrite(STDERR, "ground: no vendor/autoload.php found from " . __DIR__ . ".\nRun `composer install`.\n");
+    fwrite(STDERR, "ground: no vendor/autoload.php found from " . __DIR__ . ".\nRun `hkm ppkg install`.\n");
 
     exit(1);
 }

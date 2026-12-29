@@ -7,7 +7,7 @@ installed globally; this project owns its plugins + `src/` (namespace `{{STUDLY}
 ## Getting started
 
 ```bash
-composer install
+hkm ppkg install
 # generate an APP_KEY and put it in .env:
 php -r "echo base64_encode(random_bytes(32)).PHP_EOL;"
 php -S localhost:8000 -t app/public

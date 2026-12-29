@@ -39,7 +39,7 @@ use AlfacodeTeam\Ground\PluginManifest;
  *                                  possible before anything is published:
  *                                  `plugin:probe user` can resolve
  *                                  `auth.identity` to the checkout next door
- *                                  instead of demanding a composer install.
+ *                                  instead of demanding a dependency install.
  *   4. root/vendor/{a}/{b}       — plugins installed the ordinary way
  *
  * ─── AND WHY IT AUTOLOADS THEM ──────────────────────────────────────────────

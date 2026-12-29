@@ -204,7 +204,8 @@ The resource-resolution model (project-over-plugin, deterministic at boot) is de
    `ModuleContract`; `solves()`/`requires()`/`exposes()` must mirror `module.json`.
 5. Add `Plugins\{Name}\Provider::class` to the relevant
    `projects/*/bootstrap/app.php` `withModules([...])`.
-6. Run `composer dump-autoload` if the new namespace isn't picked up automatically.
+6. Run `hkm ppkg autoload` if the new namespace isn't picked up automatically
+   (`hkm plugins install` already regenerates it).
 7. Test it with the **Ground** plugin (`PluginGround::for(Provider::class)`) — a
    real kernel boot in a temp workspace, not a hand-rolled bootstrap. Gate CI on
    `hkm plugin:check`.

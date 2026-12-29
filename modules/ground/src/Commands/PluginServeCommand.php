@@ -367,7 +367,7 @@ final class PluginServeCommand extends AbstractCommand
 
         throw new \RuntimeException(
             'Could not locate a composer autoloader to hand the serve router. '
-            . 'Run `composer install` in the kernel.',
+            . 'Run `hkm ppkg install` in the kernel.',
         );
     }
 

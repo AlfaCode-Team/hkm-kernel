@@ -239,7 +239,7 @@ fn runCheck(allocator: std.mem.Allocator, io: Io, env: *EnvMap) !u8 {
         if (util.fileExists(io, installer)) {
             prompt.item("run", try std.fmt.allocPrint(allocator, "sh {s}", .{installer}));
         } else {
-            prompt.item("run", try std.fmt.allocPrint(allocator, "cd {s} && composer install --no-dev", .{home}));
+            prompt.item("run", try std.fmt.allocPrint(allocator, "cd {s} && hkm ppkg install --no-dev", .{home}));
         }
         return 1;
     }
