@@ -1,0 +1,14 @@
+{
+    "name": "support-helpers",
+    "version": "1.0.0",
+    "solves": "example.support",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/support",
+    "routes": [
+        { "method": "GET", "path": "/report", "handler": "Examples\\SupportHelpers\\HelpersController@report", "name": "support.report" },
+        { "method": "GET", "path": "/text",   "handler": "Examples\\SupportHelpers\\HelpersController@text",   "name": "support.text" },
+        { "method": "GET", "path": "/order",  "handler": "Examples\\SupportHelpers\\HelpersController@order",  "name": "support.order" }
+    ]
+}

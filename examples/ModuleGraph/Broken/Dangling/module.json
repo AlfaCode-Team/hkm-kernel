@@ -1,0 +1,8 @@
+{
+    "name": "dangling",
+    "version": "1.0.0",
+    "solves": "example.dangling",
+    "type": "module",
+    "requires": ["example.nowhere"],
+    "exposes": []
+}

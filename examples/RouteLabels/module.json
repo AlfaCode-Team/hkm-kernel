@@ -1,0 +1,20 @@
+{
+    "name": "invoices",
+    "version": "1.0.0",
+    "solves": "example.labels",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "//": "emits[]: every event a route may emit must be listed here, or the boot fails.",
+    "emits": ["invoice.created"],
+    "routePrefix": "/invoices",
+    "routes": [
+        { "method": "POST", "path": "",                "handler": "Examples\\RouteLabels\\InvoiceController@create",
+          "audit": "invoice.create", "metric": ["invoices.created", "invoices.total"], "emits": "invoice.created" },
+        { "method": "GET",  "path": "/ledger",         "handler": "Examples\\RouteLabels\\InvoiceController@ledger" },
+        { "method": "GET",  "path": "/{id:num}",       "handler": "Examples\\RouteLabels\\InvoiceController@show",
+          "audit": "invoice.view", "metric": "invoices.viewed" },
+        { "method": "POST", "path": "/{id:num}/void",  "handler": "Examples\\RouteLabels\\InvoiceController@void",
+          "audit": "invoice.void", "metric": "invoices.voided" }
+    ]
+}

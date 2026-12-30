@@ -1,0 +1,15 @@
+{
+    "name": "cli-commands",
+    "version": "1.0.0",
+    "solves": "example.cli",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/commands",
+    "routes": [
+        { "method": "GET", "path": "", "handler": "Examples\\CliCommands\\CommandsController@index", "name": "commands.index" }
+    ],
+    "commands": [
+        { "name": "greet", "handler": "Examples\\CliCommands\\GreetCommand" }
+    ]
+}

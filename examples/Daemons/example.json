@@ -1,0 +1,10 @@
+{
+    "title": "Daemons",
+    "smoke": [
+        { "method": "GET", "path": "/daemon/spec?os=linux&arch=x86_64",  "status": 200, "contains": "linux-amd64" },
+        { "method": "GET", "path": "/daemon/spec?os=darwin&arch=x86_64", "status": 422, "contains": "no pinned checksum" },
+        { "method": "GET", "path": "/daemon/unit?os=linux",              "status": 200, "contains": "[Service]" },
+        { "method": "GET", "path": "/daemon/unit?os=darwin",             "status": 200, "contains": "<key>KeepAlive</key>" },
+        { "method": "GET", "path": "/daemon/config?port=5222",           "status": 200, "contains": "listen: 127.0.0.1:5222" }
+    ]
+}

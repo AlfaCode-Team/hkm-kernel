@@ -1,0 +1,13 @@
+{
+    "name": "orders",
+    "version": "1.0.0",
+    "solves": "example.orders",
+    "type": "module",
+    "requires": ["example.catalog"],
+    "exposes": [],
+    "routePrefix": "/orders",
+    "routes": [
+        { "method": "GET", "path": "/quote/{sku:alpha}", "handler": "Examples\\ModuleGraph\\Orders\\OrdersController@quote", "name": "orders.quote" },
+        { "method": "GET", "path": "/peek",              "handler": "Examples\\ModuleGraph\\Orders\\OrdersController@peek",  "name": "orders.peek" }
+    ]
+}

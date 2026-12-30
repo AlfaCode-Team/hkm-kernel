@@ -24,6 +24,16 @@
             <directory>tests/Feature</directory>
         </testsuite>
         <!--
+            Examples: examples/<Name>/ — one small project per kernel feature,
+            each with a README and a test that boots a real kernel. They are
+            what a new user copies, so they are run on Linux, macOS and Windows
+            in CI (the examples job): an example that only works on one of them
+            is a wrong example.
+        -->
+        <testsuite name="Examples">
+            <directory suffix="Test.php">examples</directory>
+        </testsuite>
+        <!--
             Modules: the first-party packages under modules/ that carry their own
             tests. They are listed here because this file is what CI runs, and a
             package whose suite is in no testsuite is a package whose tests never

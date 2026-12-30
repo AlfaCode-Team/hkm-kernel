@@ -45,6 +45,50 @@ jobs:
       - name: Run test suite
         run: vendor/bin/phpunit --no-coverage
 
+  # ── The same suite on macOS and Windows ───────────────────────────────────
+  # The job above is Linux, and it is the required check. This one proves the
+  # kernel — and every project in examples/, which is what users copy — on the
+  # other two platforms users run it on. Windows found real bugs the Linux job
+  # could not: Process::exists() never tried PATHEXT, and Process::run() opened
+  # /dev/null.
+  tests-platforms:
+    name: PHPUnit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    defaults:
+      run:
+        shell: bash   # Git Bash on Windows: one script for all three platforms
+    steps:
+      # Check out with LF endings everywhere, as on Linux: fixtures and
+      # generated files are compared byte for byte.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          # ppkg declines `install` on Windows (it has never been run there and
+          # says to use Composer), so Windows installs with Composer from the
+          # same composer.lock.
+          tools: ${{ runner.os == 'Windows' && 'composer' || 'none' }}
+          extensions: mbstring, curl, pdo, pdo_sqlite, openssl, fileinfo, zip, intl
+          coverage: none
+      - name: Setup ppkg (pinned)
+        if: runner.os != 'Windows'
+        run: ./tools/ci/setup-ppkg.sh
+      - name: Install dependencies (ppkg)
+        if: runner.os != 'Windows'
+        run: ppkg install --no-interaction --no-progress
+      - name: Install dependencies (Composer, Windows)
+        if: runner.os == 'Windows'
+        run: composer install --no-interaction --no-progress
+      - name: Run test suite
+        run: php vendor/bin/phpunit --no-coverage
+
   # ── Native launcher: compile for every release target ──────────────────────
   # One Linux host cross-compiles the launcher for EVERY target (Zig cross-compiles
   # natively), using the self-hosted pinned toolchain — no dependency on upstream

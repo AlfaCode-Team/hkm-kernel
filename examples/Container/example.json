@@ -1,0 +1,9 @@
+{
+    "title": "Containers: lazy core services, per-request module scope",
+    "smoke": [
+        { "method": "GET", "path": "/shop/quote/1000",      "status": 200, "contains": "{\"usd\":1000,\"eur\":900,\"discount\":null,\"tally\":2}" },
+        { "method": "GET", "path": "/shop/quote/1000",      "status": 200, "contains": "\"tally\":2" },
+        { "method": "GET", "path": "/shop/discounted/1000", "status": 200, "contains": "\"discount\":\"ten-percent-off\"" },
+        { "method": "GET", "path": "/shop/whoami",          "status": 200, "contains": "\"guest\":true" }
+    ]
+}

@@ -1,0 +1,12 @@
+{
+    "name": "shop",
+    "version": "1.0.0",
+    "solves": "example.shop",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/shop",
+    "routes": [
+        { "method": "GET", "path": "/products", "handler": "Examples\\Waf\\ProductController@search", "name": "shop.products" }
+    ]
+}

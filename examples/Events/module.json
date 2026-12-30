@@ -1,0 +1,15 @@
+{
+    "name": "patients",
+    "version": "1.0.0",
+    "solves": "example.events",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "emits": ["patient.registered", "patient.discharged"],
+    "routePrefix": "/patients",
+    "routes": [
+        { "method": "POST", "path": "",                    "handler": "Examples\\Events\\PatientController@register",  "name": "patients.register" },
+        { "method": "POST", "path": "/{id:num}/discharge", "handler": "Examples\\Events\\PatientController@discharge", "name": "patients.discharge" },
+        { "method": "GET",  "path": "/activity",           "handler": "Examples\\Events\\PatientController@activity",  "name": "patients.activity" }
+    ]
+}

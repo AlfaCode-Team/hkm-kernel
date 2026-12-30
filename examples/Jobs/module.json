@@ -1,0 +1,20 @@
+{
+    "name": "reports",
+    "version": "1.0.0",
+    "solves": "example.jobs",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/reports",
+    "routes": [
+        { "method": "GET",  "path": "",       "handler": "Examples\\Jobs\\ReportController@index", "name": "reports.index" },
+        { "method": "POST", "path": "",       "handler": "Examples\\Jobs\\ReportController@queue", "name": "reports.queue" },
+        { "method": "POST", "path": "/flaky", "handler": "Examples\\Jobs\\ReportController@flaky", "name": "reports.flaky" }
+    ],
+    "jobs": [
+        { "name": "reports.build", "handler": "Examples\\Jobs\\BuildReport", "queue": "reports",
+          "retry": { "max": 3, "strategy": "exponential", "base": 2 } },
+        { "name": "reports.flaky", "handler": "Examples\\Jobs\\FlakyExport", "queue": "reports",
+          "retry": { "max": 3, "strategy": "linear", "base": 30 } }
+    ]
+}

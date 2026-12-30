@@ -1,0 +1,13 @@
+{
+    "name": "products",
+    "version": "1.0.0",
+    "solves": "example.products",
+    "type": "module",
+    "requires": [],
+    "exposes": ["Examples\\ProjectRoutes\\Products\\ProductsContract"],
+    "routePrefix": "/products",
+    "routes": [
+        { "method": "GET", "path": "",           "handler": "Examples\\ProjectRoutes\\Products\\ProductController@index", "name": "products.index" },
+        { "method": "GET", "path": "/{id:num}",  "handler": "Examples\\ProjectRoutes\\Products\\ProductController@show",  "name": "products.show" }
+    ]
+}

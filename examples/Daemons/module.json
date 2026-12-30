@@ -1,0 +1,37 @@
+{
+    "name": "relay",
+    "version": "1.0.0",
+    "solves": "example.relay",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/daemon",
+    "routes": [
+        { "method": "GET", "path": "/spec",   "handler": "Examples\\Daemons\\DaemonController@spec",   "name": "daemon.spec" },
+        { "method": "GET", "path": "/unit",   "handler": "Examples\\Daemons\\DaemonController@unit",   "name": "daemon.unit" },
+        { "method": "GET", "path": "/config", "handler": "Examples\\Daemons\\DaemonController@config", "name": "daemon.config" }
+    ],
+    "daemon": {
+        "name": "relay-server",
+        "version": "2.10.4",
+        "why": "carries the module's events between processes; without it nothing is delivered",
+        "url": "https://downloads.example.test/relay/v{version}/relay-{version}-{os}-{arch}.tar.gz",
+        "member": "relay-{version}-{os}-{arch}/relay-server",
+        "platforms": {
+            "linux-amd64":  "ce20aa847785a9f56a2a404aa12704a72d7733491bc88c45c97512b2b22f580f",
+            "linux-arm64":  "01bc9940dfa38050cf637ca34ab13d0ed056c2ae048bc3ddcaaaf2f5dd462c53",
+            "darwin-arm64": "6939f44877be3ea796a03a67e843b0af212d53a2ad89bb69bf16069082c03109"
+        },
+        "config": {
+            "template": "daemon/relay.conf",
+            "target": "relay.conf",
+            "verify": ["--config", "{config}", "--test"]
+        },
+        "service": {
+            "args": ["--config", "{config}"],
+            "reload": ["--signal", "reload"]
+        },
+        "env": { "RELAY_URL": "relay://127.0.0.1:{port}" },
+        "defaults": { "port": "4222", "max_payload": "1MB" }
+    }
+}

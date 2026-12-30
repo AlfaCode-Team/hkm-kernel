@@ -1,0 +1,13 @@
+{
+    "title": "Route labels: audit, metric and emits declared on the route",
+    "smoke": [
+        { "method": "POST", "path": "/invoices", "status": 201, "contains": "\"amount\":2500",
+          "headers": { "Content-Type": "application/json" }, "body": "{\"amount\":2500}" },
+        { "method": "POST", "path": "/invoices", "status": 422,
+          "headers": { "Content-Type": "application/json" }, "body": "{\"amount\":0}" },
+        { "method": "GET",  "path": "/invoices/42",     "status": 200 },
+        { "method": "POST", "path": "/invoices/7/void", "status": 200, "contains": "\"voided\":true" },
+        { "method": "GET",  "path": "/invoices/ledger", "status": 200,
+          "contains": "\"usage\":{\"invoices.created\":1,\"invoices.total\":1,\"invoices.viewed\":1,\"invoices.voided\":1}" }
+    ]
+}

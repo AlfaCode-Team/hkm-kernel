@@ -1,0 +1,9 @@
+{
+    "title": "Module graph: contracts, isolation, load-on-demand",
+    "smoke": [
+        { "method": "GET", "path": "/orders/quote/pen", "status": 200, "contains": "\"loaded\":[\"example.catalog\",\"example.orders\"]" },
+        { "method": "GET", "path": "/reports",          "status": 200, "contains": "\"loaded\":[\"example.reports\"]" },
+        { "method": "GET", "path": "/orders/quote/zzz", "status": 404 },
+        { "method": "GET", "path": "/orders/peek",      "status": 500, "contains": "An internal error occurred." }
+    ]
+}

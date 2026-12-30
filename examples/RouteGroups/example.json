@@ -1,0 +1,10 @@
+{
+    "title": "Route groups",
+    "smoke": [
+        { "method": "GET", "path": "/api/v1/ping", "status": 200, "contains": "pong" },
+        { "method": "GET", "path": "/stock/apple", "status": 200, "contains": "\"count\":12" },
+        { "method": "GET", "path": "/", "headers": { "Host": "shop.example.test" }, "status": 200, "contains": "exact" },
+        { "method": "GET", "path": "/", "headers": { "Host": "news.example.test" }, "status": 200, "contains": "wildcard" },
+        { "method": "GET", "path": "/", "headers": { "Host": "shop.another-brand.test" }, "status": 200, "contains": "subdomain" }
+    ]
+}

@@ -1,0 +1,15 @@
+{
+    "name": "hooks-shop",
+    "version": "1.0.0",
+    "solves": "example.hooks.shop",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "providesFilters": ["stamp", "throttle"],
+    "routePrefix": "/shop",
+    "routeFilters": ["stamp"],
+    "routes": [
+        { "method": "GET", "path": "/trace",   "handler": "Examples\\HooksAndFilters\\Shop\\ShopController@show" },
+        { "method": "GET", "path": "/limited", "handler": "Examples\\HooksAndFilters\\Shop\\ShopController@show", "filters": ["throttle:3,1"] }
+    ]
+}

@@ -1,0 +1,7 @@
+{
+    "title": "Servers",
+    "smoke": [
+        { "method": "GET", "path": "/servers",   "status": 200, "contains": "\"name\":\"heartbeat\"" },
+        { "method": "GET", "path": "/heartbeat", "status": 200, "contains": "\"ticks\":0" }
+    ]
+}

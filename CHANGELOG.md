@@ -4,6 +4,39 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.25.0] - 2026-12-31
+
+### Added
+
+- **`examples/`: 30 runnable projects, one kernel feature each.** Modules,
+  the container, routing, route groups and hosts, project routes, route
+  policy, named and signed URLs, hooks and filters, route labels, error
+  handling, observability, security layers, JWT, CSRF, the WAF, SQLite, migrations,
+  events, jobs, the file queue, scheduling, CLI commands, cache and locks,
+  config, OpenAPI, pools and circuit breakers, servers, daemons and the
+  support helpers. Each is a project you can run (`hkm run examples/<Name>`,
+  real local adapters in its own `var/`), a README saying what the feature is
+  for, and tests that boot a real kernel: 285 tests, plus a serve test that
+  starts every example with `php -S` and checks the requests its
+  `example.json` lists. Start at `examples/README.md`.
+- **The PHP suite runs on macOS and Windows in CI**, not only Linux: a new
+  `PHPUnit (macos-15)` / `PHPUnit (windows-2022)` job runs everything,
+  examples included. Windows installs with Composer from the same lock,
+  because ppkg declines `install` there.
+
+### Fixed
+
+- **`Process::exists()` found nothing on Windows.** It never tried the
+  PATHEXT suffixes, so `tar` (which is `tar.exe` there) was reported missing
+  and a daemon install refused before checking its checksum.
+- **`Process::run()` could not start anything on Windows.** It opened
+  `/dev/null` for the child's stdin; Windows' null device is `NUL`.
+- Four tests that only passed on Linux now pass on Windows too: a path
+  compared with `/` (compiled paths are native), a fixture built with
+  `2>/dev/null` under cmd.exe, and two `error_log` assertions that PHPUnit's
+  own error-log capture took over on Windows (it switches itself off on
+  Linux, where `tmpfile()` is unlinked at once). Two daemon tests that run a
+  `#!/bin/sh` script and assert POSIX file modes are now marked POSIX-only.
 ## [1.24.3] - 2026-12-31
 
 ### Fixed

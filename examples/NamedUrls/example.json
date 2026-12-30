@@ -1,0 +1,9 @@
+{
+    "title": "Named and signed URLs",
+    "smoke": [
+        { "method": "GET", "path": "/members/7",             "status": 200, "contains": "\"self\":\"/members/7\"" },
+        { "method": "GET", "path": "/invites/7/link",        "status": 200, "contains": "signature=" },
+        { "method": "GET", "path": "/invites/7/accept",      "status": 403 },
+        { "method": "GET", "path": "/invites/7/accept?signature=forged", "status": 403 }
+    ]
+}

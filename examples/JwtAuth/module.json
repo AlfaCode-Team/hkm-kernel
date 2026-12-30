@@ -1,0 +1,14 @@
+{
+    "name": "account",
+    "version": "1.0.0",
+    "solves": "example.account",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/account",
+    "routes": [
+        { "method": "GET", "path": "/status", "handler": "Examples\\JwtAuth\\AccountController@status", "name": "account.status" },
+        { "method": "GET", "path": "/me",     "handler": "Examples\\JwtAuth\\AccountController@me",     "name": "account.me" },
+        { "method": "GET", "path": "/stats",  "handler": "Examples\\JwtAuth\\AccountController@stats",  "name": "account.stats" }
+    ]
+}

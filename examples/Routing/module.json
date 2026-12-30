@@ -1,0 +1,24 @@
+{
+    "name": "catalog",
+    "version": "1.0.0",
+    "solves": "example.catalog",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/catalog",
+    "routes": [
+        { "method": "GET",  "path": "",                           "handler": "Examples\\Routing\\CatalogController@index",   "name": "catalog.index" },
+        { "method": "POST", "path": "",                           "handler": "Examples\\Routing\\CatalogController@store",   "name": "catalog.store" },
+
+        { "method": "GET",  "path": "/items/{id}",                "handler": "Examples\\Routing\\CatalogController@item",    "name": "catalog.item" },
+        { "method": "GET",  "path": "/items/latest",              "handler": "Examples\\Routing\\CatalogController@latest",  "name": "catalog.latest" },
+
+        { "method": "GET",  "path": "/products/{id:num}",         "handler": "Examples\\Routing\\CatalogController@product", "name": "catalog.product" },
+        { "method": "GET",  "path": "/brands/{name:alpha}",       "handler": "Examples\\Routing\\CatalogController@brand",   "name": "catalog.brand" },
+        { "method": "GET",  "path": "/articles/{slug:slug}",      "handler": "Examples\\Routing\\CatalogController@article", "name": "catalog.article" },
+        { "method": "GET",  "path": "/orders/{id:uuid}",          "handler": "Examples\\Routing\\CatalogController@order",   "name": "catalog.order" },
+        { "method": "GET",  "path": "/sorted/{dir:enum(asc|desc)}", "handler": "Examples\\Routing\\CatalogController@sorted", "name": "catalog.sorted" },
+        { "method": "GET",  "path": "/archive/{year:num?}",       "handler": "Examples\\Routing\\CatalogController@archive", "name": "catalog.archive" },
+        { "method": "GET",  "path": "/files/{file:path}",         "handler": "Examples\\Routing\\CatalogController@file",    "name": "catalog.file" }
+    ]
+}

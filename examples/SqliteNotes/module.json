@@ -1,0 +1,17 @@
+{
+    "name": "notes",
+    "version": "1.0.0",
+    "solves": "example.notes",
+    "type": "module",
+    "requires": [],
+    "exposes": ["Examples\\SqliteNotes\\NoteService"],
+    "routePrefix": "/notes",
+    "routes": [
+        { "method": "GET",    "path": "",                  "handler": "Examples\\SqliteNotes\\NoteController@index",   "name": "notes.index" },
+        { "method": "POST",   "path": "",                  "handler": "Examples\\SqliteNotes\\NoteController@create",  "name": "notes.create" },
+        { "method": "GET",    "path": "/{id:num}",         "handler": "Examples\\SqliteNotes\\NoteController@show",    "name": "notes.show" },
+        { "method": "PUT",    "path": "/{id:num}",         "handler": "Examples\\SqliteNotes\\NoteController@update",  "name": "notes.update" },
+        { "method": "DELETE", "path": "/{id:num}",         "handler": "Examples\\SqliteNotes\\NoteController@destroy", "name": "notes.destroy" },
+        { "method": "PUT",    "path": "/by-slug/{slug:slug}", "handler": "Examples\\SqliteNotes\\NoteController@save", "name": "notes.save" }
+    ]
+}

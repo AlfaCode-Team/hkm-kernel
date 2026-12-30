@@ -1,0 +1,11 @@
+{
+    "title": "Error handling: one envelope, the right status, the right notifier",
+    "smoke": [
+        { "method": "POST", "path": "/api/ward/admit", "status": 422, "contains": "\"fields\":{\"name\":\"The patient name is required.\"}",
+          "headers": { "Content-Type": "application/json" }, "body": "{\"name\":\"\"}" },
+        { "method": "GET", "path": "/api/ward/dispense",     "status": 422, "contains": "\"code\":\"pharmacy\"" },
+        { "method": "GET", "path": "/api/ward/beds/7/book",  "status": 409, "contains": "Bed 7 was just taken." },
+        { "method": "GET", "path": "/api/ward/lab",          "status": 502, "contains": "An internal error occurred." },
+        { "method": "GET", "path": "/api/ward/crash",        "status": 500, "contains": "\"code\":\"server_error\"" }
+    ]
+}

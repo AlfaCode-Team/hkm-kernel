@@ -1,0 +1,12 @@
+{
+    "name": "hooks-reports",
+    "version": "1.0.0",
+    "solves": "example.hooks.reports",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "requiresFilters": ["throttle"],
+    "routes": [
+        { "method": "GET", "path": "/reports/daily", "handler": "Examples\\HooksAndFilters\\Reports\\ReportsController@daily", "filters": ["throttle:2,1"] }
+    ]
+}

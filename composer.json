@@ -110,6 +110,7 @@
     "autoload-dev": {
         "psr-4": {
             "Tests\\": "tests/",
+            "Examples\\": "examples/",
             "AlfacodeTeam\\Ground\\Tests\\": "modules/ground/tests/",
             "AlfacodeTeam\\CircuitBreaker\\Tests\\": "modules/circuit-breaker/tests/",
             "AlfacodeTeam\\OpenApi\\Tests\\": "modules/openapi/tests/",

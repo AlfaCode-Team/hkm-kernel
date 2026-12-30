@@ -1,0 +1,8 @@
+{
+    "name": "container-discounts",
+    "version": "1.0.0",
+    "solves": "example.container.discounts",
+    "type": "module",
+    "requires": [],
+    "exposes": ["Examples\\Container\\Discounts\\DiscountPolicy"]
+}

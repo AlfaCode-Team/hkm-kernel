@@ -1,0 +1,9 @@
+{
+    "title": "File queue",
+    "smoke": [
+        { "method": "GET",  "path": "/receipts",                     "status": 200, "contains": "\"waiting\":0" },
+        { "method": "POST", "path": "/receipts?to=ada@example.test", "status": 202, "contains": "queued" },
+        { "method": "POST", "path": "/receipts?to=bob@example.test", "status": 202, "contains": "queued" },
+        { "method": "GET",  "path": "/receipts",                     "status": 200, "contains": "\"waiting\":2" }
+    ]
+}

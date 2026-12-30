@@ -1,0 +1,12 @@
+{
+    "title": "Notes on SQLite",
+    "smoke": [
+        { "method": "POST", "path": "/notes", "headers": { "Content-Type": "application/json" },
+          "body": "{\"slug\":\"first\",\"title\":\"First note\",\"body\":\"Hello\",\"tags\":[\"demo\"]}",
+          "status": 201, "contains": "First note" },
+        { "method": "GET", "path": "/notes", "status": 200, "contains": "\"slug\":\"first\"" },
+        { "method": "PUT", "path": "/notes/by-slug/readme", "headers": { "Content-Type": "application/json" },
+          "body": "{\"title\":\"Read me\"}", "status": 200, "contains": "Read me" },
+        { "method": "GET", "path": "/notes/999", "status": 404 }
+    ]
+}

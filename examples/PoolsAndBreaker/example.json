@@ -1,0 +1,10 @@
+{
+    "title": "Pools and circuit breaker",
+    "smoke": [
+        { "method": "GET", "path": "/pool/demo",              "status": 200, "contains": "\"thirdRefused\":true" },
+        { "method": "GET", "path": "/breaker/call?fail=down", "status": 502, "contains": "\"state\":\"closed\"" },
+        { "method": "GET", "path": "/breaker/call?fail=down", "status": 502 },
+        { "method": "GET", "path": "/breaker/call?fail=down", "status": 502, "contains": "\"state\":\"open\"" },
+        { "method": "GET", "path": "/breaker/call",           "status": 503, "contains": "\"gatewayCalled\":false" }
+    ]
+}

@@ -1,0 +1,31 @@
+{
+    "name": "scheduling",
+    "version": "1.0.0",
+    "solves": "example.scheduling",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/schedule",
+    "routes": [
+        { "method": "GET",  "path": "",      "handler": "Examples\\Scheduling\\ScheduleController@index", "name": "schedule.index" },
+        { "method": "POST", "path": "/run",  "handler": "Examples\\Scheduling\\ScheduleController@run",   "name": "schedule.run" },
+        { "method": "GET",  "path": "/cron", "handler": "Examples\\Scheduling\\ScheduleController@cron",  "name": "schedule.cron" }
+    ],
+    "schedule": [
+        {
+            "name": "reports.nightly",
+            "at": "0 2 * * *",
+            "timezone": "Africa/Nairobi",
+            "job": "reports.nightly",
+            "queue": "reports",
+            "payload": { "format": "pdf" },
+            "withoutOverlapping": true,
+            "expiresAfter": 3600
+        },
+        {
+            "name": "sessions.prune",
+            "at": "@hourly",
+            "command": "sessions:prune --older-than=30"
+        }
+    ]
+}

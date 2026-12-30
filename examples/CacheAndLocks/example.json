@@ -1,0 +1,10 @@
+{
+    "title": "Cache and locks",
+    "smoke": [
+        { "method": "GET", "path": "/cache/hits",   "status": 200, "contains": "\"hits\":1" },
+        { "method": "GET", "path": "/cache/hits",   "status": 200, "contains": "\"hits\":2" },
+        { "method": "GET", "path": "/cache/report", "status": 200, "contains": "\"fromCache\":false" },
+        { "method": "GET", "path": "/cache/report", "status": 200, "contains": "\"fromCache\":true" },
+        { "method": "GET", "path": "/cache/lock",   "status": 200, "contains": "\"secondRefused\":true" }
+    ]
+}

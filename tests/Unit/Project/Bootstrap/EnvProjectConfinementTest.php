@@ -80,6 +80,22 @@ final class EnvProjectConfinementTest extends TestCase
         $this->deleteTree($this->tmp);
     }
 
+    /**
+     * Load the environment with error_log() pointed at this test's file.
+     *
+     * Set HERE, not only in setUp(): PHPUnit starts its own error_log capture
+     * (ErrorLogCapture) after setUp() and before the test body, and that
+     * replaces the ini. On Linux the capture switches itself off — PHP unlinks
+     * tmpfile() at once, so its path is not writable — which is why setUp()
+     * alone passed there. On Windows the temp file cannot be unlinked while
+     * open, the capture stays on, and the warning went to PHPUnit instead.
+     */
+    private function load(string $root, DomainContext $domain): void
+    {
+        ini_set('error_log', $this->logFile);
+        LoadEnvironment::load($root, $domain);
+    }
+
     /** Everything error_log() wrote during this test; '' when it was never called. */
     private function warnings(): string
     {
@@ -99,7 +115,7 @@ final class EnvProjectConfinementTest extends TestCase
         mkdir($foreign, 0775, true);
         file_put_contents($foreign . '/.env', "APP_KEY=THEIRS\nDB_NAME=their_db\n");
 
-        LoadEnvironment::load($root, new DomainContext(
+        $this->load($root, new DomainContext(
             name:        'theirs',
             projectPath: $foreign,
             type:        DomainType::Project,
@@ -128,7 +144,7 @@ final class EnvProjectConfinementTest extends TestCase
         file_put_contents($root . '/.env', "APP_KEY=base\nMARKER=base\n");
         file_put_contents($root . '/projects/admin/.env', "MARKER=admin\n");
 
-        LoadEnvironment::load($root, new DomainContext(
+        $this->load($root, new DomainContext(
             name:        'admin',
             projectPath: $root . '/projects/admin',
             type:        DomainType::Admin,
@@ -152,7 +168,7 @@ final class EnvProjectConfinementTest extends TestCase
         mkdir($sibling, 0775, true);
         file_put_contents($sibling . '/.env', "MARKER=backup\n");
 
-        LoadEnvironment::load($root, new DomainContext(
+        $this->load($root, new DomainContext(
             name:        'backup',
             projectPath: $sibling,
             type:        DomainType::Project,
@@ -171,7 +187,7 @@ final class EnvProjectConfinementTest extends TestCase
         mkdir($root, 0775, true);
         file_put_contents($root . '/.env', "MARKER=flat\n");
 
-        LoadEnvironment::load($root, new DomainContext(
+        $this->load($root, new DomainContext(
             name:        'flat',
             projectPath: $root,
             type:        DomainType::Project,

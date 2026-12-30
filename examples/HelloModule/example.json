@@ -1,0 +1,8 @@
+{
+    "title": "Hello module",
+    "smoke": [
+        { "method": "GET", "path": "/hello",     "status": 200, "contains": "Hello, world!" },
+        { "method": "GET", "path": "/hello/Ada", "status": 200, "contains": "Hello, Ada!" },
+        { "method": "GET", "path": "/hello/42",  "status": 404 }
+    ]
+}

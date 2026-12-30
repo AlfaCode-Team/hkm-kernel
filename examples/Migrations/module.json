@@ -1,0 +1,14 @@
+{
+    "name": "migrations",
+    "version": "1.0.0",
+    "solves": "example.migrations",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/migrations",
+    "routes": [
+        { "method": "GET",  "path": "",          "handler": "Examples\\Migrations\\MigrationsController@status",   "name": "migrations.status" },
+        { "method": "POST", "path": "/run",      "handler": "Examples\\Migrations\\MigrationsController@run",      "name": "migrations.run" },
+        { "method": "POST", "path": "/rollback", "handler": "Examples\\Migrations\\MigrationsController@rollback", "name": "migrations.rollback" }
+    ]
+}

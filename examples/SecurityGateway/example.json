@@ -1,0 +1,10 @@
+{
+    "title": "Security gateway: API-key and role layers, tenant-scoped data",
+    "smoke": [
+        { "method": "GET", "path": "/invoices", "status": 401, "contains": "API key missing." },
+        { "method": "GET", "path": "/invoices", "headers": { "X-Api-Key": "guessed" }, "status": 401, "contains": "security.denied" },
+        { "method": "GET", "path": "/invoices", "headers": { "X-Api-Key": "demo-key-acme-alice" }, "status": 200, "contains": "INV-ACME-001" },
+        { "method": "GET", "path": "/invoices/admin/report", "headers": { "X-Api-Key": "demo-key-acme-alice" }, "status": 403, "contains": "Requires role [admin]." },
+        { "method": "GET", "path": "/invoices/admin/report", "headers": { "X-Api-Key": "demo-key-acme-admin" }, "status": 200, "contains": "all invoices" }
+    ]
+}

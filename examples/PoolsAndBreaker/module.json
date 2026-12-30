@@ -1,0 +1,13 @@
+{
+    "name": "resilience",
+    "version": "1.0.0",
+    "solves": "example.resilience",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routes": [
+        { "method": "GET", "path": "/pool/demo",     "handler": "Examples\\PoolsAndBreaker\\ResilienceController@pool",    "name": "pool.demo" },
+        { "method": "GET", "path": "/breaker/call",  "handler": "Examples\\PoolsAndBreaker\\ResilienceController@call",    "name": "breaker.call" },
+        { "method": "GET", "path": "/breaker/reset", "handler": "Examples\\PoolsAndBreaker\\ResilienceController@reset",   "name": "breaker.reset" }
+    ]
+}

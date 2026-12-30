@@ -1,0 +1,14 @@
+{
+    "name": "invoices",
+    "version": "1.0.0",
+    "solves": "example.invoices",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/invoices",
+    "routes": [
+        { "method": "GET", "path": "",              "handler": "Examples\\SecurityGateway\\InvoiceController@index",  "name": "invoices.index" },
+        { "method": "GET", "path": "/whoami",       "handler": "Examples\\SecurityGateway\\InvoiceController@whoami", "name": "invoices.whoami" },
+        { "method": "GET", "path": "/admin/report", "handler": "Examples\\SecurityGateway\\InvoiceController@report", "name": "invoices.report" }
+    ]
+}
