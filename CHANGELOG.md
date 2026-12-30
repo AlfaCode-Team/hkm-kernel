@@ -4,6 +4,35 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **`composer/composer` is out of `require-dev`.** It had been there since the
+  first `composer.json` and nothing ever used it: no first-party file imports
+  the `Composer\` namespace, and the one reference in the tree —
+  `\Composer\Autoload\ClassLoader` in `hkm ground serve` — comes from the
+  GENERATED `vendor/composer/ClassLoader.php`, which ppkg embeds and writes
+  itself. The two packages that name `composer/composer` (`aws/aws-sdk-php`,
+  `composer/metadata-minifier`) name it in their own `require-dev`, which is
+  never installed transitively. Dropping it takes 13 dev packages out of the
+  lock.
+- **`phpunit/phpunit` moved from `13.2.x-dev` to `^13.5`.** Upstream deleted the
+  `13.2.x` branch, so the old constraint pointed at a dev snapshot that can no
+  longer be fetched — the lock could be read but never rebuilt. The suite runs
+  on the released 13.5.7.
+
+### Fixed
+
+- **Two tests had been asserting a warning through PHPUnit's output buffer**,
+  which `error_log()` has never actually reached: under the CLI SAPI it goes to
+  stderr. PHPUnit 13.2 swept it into the buffer anyway; 13.5 gives `error_log()`
+  its own capture, whose only assertion is "it was called". The two tests that
+  asserted the refusal's TEXT therefore broke, and — worse, because it was
+  silent — the two that asserted its ABSENCE had become vacuous. They now point
+  the `error_log` ini at a file of their own and read it back, so all four
+  assert what their comments claim, on any PHPUnit.
+
 ## [1.24.1] - 2026-12-30
 
 ### Changed

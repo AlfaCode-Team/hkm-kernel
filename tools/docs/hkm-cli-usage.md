@@ -1841,12 +1841,11 @@ actually on disk, rather than what a lock says should be.
 
 ```
 $ hkm ppkg why psr/log
-│  psr/log                       installed at 3.0.2
-│  Required by
-│      alfacode-team/let-migrate  requires  ^3.0
-│      composer/composer          requires  ^1.0 || ^2.0 || ^3.0   (dev)
-│      symfony/cache              requires  ^1.1|^2|^3
-└  5 dependent(s)
+alfacode-team/php-service-platform -         requires psr/log (^3.0)
+alfacode-team/let-migrate          dev-main  requires psr/log (^3.0)
+alfacode-team/php-io-cli           dev-dev   requires psr/log (^3.0)
+composer/xdebug-handler            3.0.5     requires psr/log (^1 || ^2 || ^3)
+symfony/cache                      8.1.x-dev requires psr/log (^1.1|^2|^3)
 ```
 
 `show` takes an optional substring filter; `licenses` calls out packages with no

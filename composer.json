@@ -49,12 +49,11 @@
         "symfony/mime": "^8.1"
     },
     "require-dev": {
-        "phpunit/phpunit": "13.2.x-dev",
+        "phpunit/phpunit": "^13.5",
         "phpstan/phpstan": "2.2.x-dev",
         "friendsofphp/php-cs-fixer": "^3.0",
         "symfony/var-dumper": "^7.0",
-        "fakerphp/faker": "^1.23",
-        "composer/composer": "^2.7"
+        "fakerphp/faker": "^1.23"
     },
     "repositories": [
         {
