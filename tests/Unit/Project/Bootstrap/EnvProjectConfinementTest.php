@@ -24,6 +24,10 @@ final class EnvProjectConfinementTest extends TestCase
 {
     private string $tmp;
 
+    private string $logFile;
+
+    private false|string $previousLogTarget = false;
+
     /** @var array<string, string> */
     private array $savedEnv = [];
 
@@ -31,6 +35,21 @@ final class EnvProjectConfinementTest extends TestCase
     {
         $this->tmp = sys_get_temp_dir() . '/hkm-envconfine-' . bin2hex(random_bytes(6));
         mkdir($this->tmp, 0775, true);
+
+        // The refusal is reported with error_log(), which is NOT the output
+        // buffer: under the CLI SAPI with no `error_log` ini set it goes to
+        // stderr, so expectOutputRegex() can never see it and
+        // beStrictAboutOutputDuringTests can never object to it. PHPUnit 13.2
+        // happened to sweep it into the buffer anyway; 13.5 moved error_log()
+        // onto its own capture (ErrorLogCapture), whose only assertion is "it
+        // was called" — no content, which is the part that matters here.
+        //
+        // So this test owns the capture: point the ini at a file per test and
+        // read it back. That asserts the message itself, asserts its ABSENCE
+        // in the two legitimate layouts, and does not move again when PHPUnit
+        // changes its mind about buffering.
+        $this->logFile           = $this->tmp . '/error.log';
+        $this->previousLogTarget = ini_set('error_log', $this->logFile);
 
         foreach (['APP_KEY', 'DB_NAME', 'MARKER'] as $key) {
             if (isset($_ENV[$key])) {
@@ -52,17 +71,23 @@ final class EnvProjectConfinementTest extends TestCase
         }
 
         LoadEnvironment::reset();
+
+        if ($this->previousLogTarget !== false) {
+            ini_set('error_log', $this->previousLogTarget);
+            $this->previousLogTarget = false;
+        }
+
         $this->deleteTree($this->tmp);
+    }
+
+    /** Everything error_log() wrote during this test; '' when it was never called. */
+    private function warnings(): string
+    {
+        return is_file($this->logFile) ? (string) file_get_contents($this->logFile) : '';
     }
 
     public function test_a_foreign_projects_env_is_not_loaded(): void
     {
-        // Refusing must be LOUD: a misconfigured registry is an operational
-        // problem, and silence looks exactly like "the override did nothing".
-        // Declaring the output here asserts the warning and keeps the suite's
-        // beStrictAboutOutputDuringTests contract intact.
-        $this->expectOutputRegex('/theirs\.local.*was NOT loaded/s');
-
         // Our application.
         $root = $this->tmp . '/ours';
         mkdir($root, 0775, true);
@@ -84,6 +109,14 @@ final class EnvProjectConfinementTest extends TestCase
         self::assertSame('ours', $_ENV['APP_KEY'] ?? null, 'a foreign APP_KEY must never win');
         self::assertSame('ours', $_ENV['MARKER'] ?? null);
         self::assertArrayNotHasKey('DB_NAME', $_ENV, 'no foreign key may leak in at all');
+
+        // Refusing must be LOUD: a misconfigured registry is an operational
+        // problem, and silence looks exactly like "the override did nothing".
+        self::assertMatchesRegularExpression(
+            '/theirs\.local.*was NOT loaded/s',
+            $this->warnings(),
+            'the refusal must name the host it refused',
+        );
     }
 
     public function test_a_nested_project_under_the_root_still_loads(): void
@@ -103,16 +136,12 @@ final class EnvProjectConfinementTest extends TestCase
         ));
 
         self::assertSame('base', $_ENV['APP_KEY'] ?? null);
-        // No expectOutputRegex here on purpose: beStrictAboutOutputDuringTests
-        // turns any warning into a failure, so this asserts the legitimate
-        // nested layout is NOT warned about.
         self::assertSame('admin', $_ENV['MARKER'] ?? null, 'the nested project override must apply');
+        self::assertSame('', $this->warnings(), 'the legitimate nested layout must not be warned about');
     }
 
     public function test_a_sibling_sharing_a_name_prefix_is_outside(): void
     {
-        $this->expectOutputRegex('/was NOT loaded/');
-
         // /srv/app-backup must not count as inside /srv/app. Without the
         // separator on the prefix test, a plain str_starts_with says it does.
         $root = $this->tmp . '/app';
@@ -131,6 +160,7 @@ final class EnvProjectConfinementTest extends TestCase
         ));
 
         self::assertSame('app', $_ENV['MARKER'] ?? null);
+        self::assertStringContainsString('was NOT loaded', $this->warnings());
     }
 
     public function test_the_flat_layout_loads_its_own_project_env_once(): void
@@ -148,9 +178,9 @@ final class EnvProjectConfinementTest extends TestCase
             host:        'flat.local',
         ));
 
-        // Likewise: the flat layout is the normal case, and any output here
-        // would fail this test under beStrictAboutOutputDuringTests.
         self::assertSame('flat', $_ENV['MARKER'] ?? null);
+        // The flat layout is the normal case and must stay silent.
+        self::assertSame('', $this->warnings(), 'the flat layout must not be warned about');
     }
 
     private function deleteTree(string $dir): void
