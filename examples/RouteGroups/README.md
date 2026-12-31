@@ -33,7 +33,7 @@ as an access control on its own.
 | `Inventory/` | Module publishing `StockContract` (no routes of its own) |
 | `Audit/` | Module registering the `audit` and `staff` filter aliases |
 | `proj.json`, `app/` | The runnable project |
-| `tests/RouteGroupsTest.php` | Prefix/name/filter/requires merging and host precedence |
+| `Tests/RouteGroupsTest.php` | Prefix/name/filter/requires merging and host precedence |
 
 ## Run it
 

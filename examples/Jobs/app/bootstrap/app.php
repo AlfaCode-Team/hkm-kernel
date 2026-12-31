@@ -8,7 +8,7 @@ declare(strict_types=1);
  * and the SQLite file var/app.sqlite for the results.
  *
  * JOB_SIGNING_SECRET is left unset: FileQueue does not sign envelopes, and a
- * worker with a secret refuses every unsigned job. tests/SigningQueue.php shows
+ * worker with a secret refuses every unsigned job. Tests/SigningQueue.php shows
  * the adapter side of signing.
  */
 

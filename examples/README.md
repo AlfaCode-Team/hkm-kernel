@@ -107,7 +107,7 @@ examples/<Name>/
 ├── app/bootstrap/app.php  the application: modules, ports, security
 ├── app/public/index.php   the front controller
 ├── example.json           requests the serve test sends, with the expected answers
-└── tests/                 PHPUnit tests that boot a real kernel
+└── Tests/                 PHPUnit tests that boot a real kernel
 ```
 
 `Support/` holds what they share: `ExampleApp` (builds and serves an example),

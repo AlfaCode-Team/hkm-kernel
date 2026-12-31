@@ -29,7 +29,7 @@ test checks expiry with a negative lifetime rather than by waiting.
 | `Provider.php` | The module; `UrlGenerator` comes from the kernel |
 | `InviteController.php` | Builds, signs and verifies links |
 | `proj.json`, `app/` | The runnable project (`APP_URL` defaults to `http://127.0.0.1:8000`) |
-| `tests/NamedUrlsTest.php` | Names, types, and the signed-link round trip over HTTP |
+| `Tests/NamedUrlsTest.php` | Names, types, and the signed-link round trip over HTTP |
 
 ## Run it
 

@@ -37,7 +37,7 @@ stops the others nor goes unnoticed.
 | `WelcomeMailer.php`, `QueuedWelcomeMailer.php`, `BillingClient.php`, `UnreachableBillingClient.php` | listener dependencies |
 | `PatientsSchema.php` | creates the tables on first use |
 | `proj.json`, `app/` , `example.json` | the runnable project and its smoke requests |
-| `tests/EventsTest.php` | every point above, on an in-memory SQLite database |
+| `Tests/EventsTest.php` | every point above, on an in-memory SQLite database |
 
 ## Run it
 

@@ -20,7 +20,7 @@ never gets as far as a request.
 | `LoadLog.php` | Records which `register()` calls ran, so the test can prove what was loaded. |
 | `app/bootstrap/app.php`, `proj.json` | The served app: the working graph (Catalog, Orders, Reports). |
 | `Broken/` | Four modules that must not boot: a duplicate `solves`, a two-module cycle, and an unknown `requires`. |
-| `tests/ModuleGraphTest.php` | The proof. |
+| `Tests/ModuleGraphTest.php` | The proof. |
 
 ## Run it
 

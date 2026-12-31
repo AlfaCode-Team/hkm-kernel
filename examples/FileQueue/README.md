@@ -19,7 +19,7 @@ a port binding; the jobs and controllers do not change.
 | `Outbox.php` | Where "sent" receipts are recorded (in the CachePort, visible across processes) |
 | `ReceiptController.php` | Pushes jobs; shows what is waiting and what was done |
 | `app/worker/run.php` | The worker process, bounded by `maxIterations` |
-| `tests/FileQueueTest.php` | The port by hand, then the kernel worker over it |
+| `Tests/FileQueueTest.php` | The port by hand, then the kernel worker over it |
 
 Note: when a job throws on its LAST attempt, the worker calls its `failed()`
 hook and acks it; it is not written to `<queue>.failed` (see the test

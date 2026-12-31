@@ -27,7 +27,7 @@ server-side token table and no cookie to trust — a token cannot be made withou
 |---|---|
 | `Provider.php`, `module.json` | the `forms` module: `GET /forms/token`, `POST /forms/comments`, `POST /forms/webhooks/stripe` |
 | `FormController.php` | hands out a token; the POST actions contain no CSRF code at all |
-| `tests/CsrfTest.php` | boots a real kernel with the layer and posts real requests |
+| `Tests/CsrfTest.php` | boots a real kernel with the layer and posts real requests |
 
 Wiring:
 

@@ -36,7 +36,7 @@ client saw to what on-call sees.
 | `OnCallPager.php` | A custom `NotifierContract`. It keeps each `ErrorContext` in memory, or appends it as a JSON line to a file. |
 | `Provider.php`, `module.json` | `example.errors`. The routes live under `/api/ward`, so errors are always JSON, even with `APP_DEBUG` on. |
 | `app/bootstrap/app.php` | `withErrorPipeline(ErrorPipeline::notifiers([...])->fallback(...)->rules([...]))` |
-| `tests/ErrorHandlingTest.php` | The proof. |
+| `Tests/ErrorHandlingTest.php` | The proof. |
 
 ## Run it
 

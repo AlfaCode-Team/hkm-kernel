@@ -21,7 +21,7 @@ request. That is what makes a long-running OpenSwoole worker safe.
 | `Shop/` | `example.container.shop`. `RequestTally` is a request-scoped `singleton()`, and `Cart` shares it. `ShopController` autowires the core service, the module services and an optional `?DiscountPolicy`. `WhoAmIController` gets the request `Identity`. |
 | `Discounts/` | `example.container.discounts`. Publishes `DiscountPolicy`. It is loaded only for `/shop/discounted/*`, whose route declares `"requires"`. |
 | `app/bootstrap/app.php`, `proj.json` | The served app: binds `ExchangeRates` as a lazy `Closure` port. |
-| `tests/ContainerTest.php` | The proof. |
+| `Tests/ContainerTest.php` | The proof. |
 
 ## Run it
 

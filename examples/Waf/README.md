@@ -34,7 +34,7 @@ lock out everyone sharing its address. Enable them where clients have their own 
 | `FileLogger.php` | a tiny `LoggerPort` (JSON lines) so the runnable app can show its log |
 | `Provider.php`, `module.json` | the `shop` module: `GET /shop/products?q=` |
 | `ProductController.php` | queries with bound parameters (still the real SQLi defence) |
-| `tests/WafTest.php` | boots a real kernel with the WAF and attacks it |
+| `Tests/WafTest.php` | boots a real kernel with the WAF and attacks it |
 
 Wiring — first in the list, it is the cheapest layer:
 

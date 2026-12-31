@@ -19,7 +19,7 @@ do not drift from the module's defaults on upgrade.
 | `Billing/SettingsController.php` | Gets `Config\Repository` by type-hint |
 | `config/billing.php` | The PROJECT's override: maps merge key by key, lists are replaced |
 | `.env.example` | The variables; `app/bootstrap/app.php` reads `.env`, then this file |
-| `tests/ConfigTest.php` | Defaults, override rules, injection, boot-time validation |
+| `Tests/ConfigTest.php` | Defaults, override rules, injection, boot-time validation |
 
 The module sits in `Billing/` so its `config/` and the project's `config/` are
 two different folders, as they are in a real application.

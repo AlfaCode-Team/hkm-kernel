@@ -17,7 +17,7 @@ fresh process — instead of being OOM-killed mid-message.
 | `HeartbeatServer.php` | The loop: options (`interval-ms`, `max-ticks`), a flag (`verbose`), writes ticks to the cache |
 | `ServersController.php` | `GET /servers` (from the manifest), `GET /heartbeat` (what the server wrote) |
 | `app/server/run.php` | Runs the server in its own process, bounded by limits |
-| `tests/ServersTest.php` | Listing, options, memory/lifetime/asked stops, unknown names |
+| `Tests/ServersTest.php` | Listing, options, memory/lifetime/asked stops, unknown names |
 
 The tests stop the server by limits only — no signals, so they run on Windows too.
 

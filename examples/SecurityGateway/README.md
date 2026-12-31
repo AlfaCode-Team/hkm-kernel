@@ -29,7 +29,7 @@ no controller built, no query run — and every allowed request carries an
 | `Provider.php`, `module.json` | the `invoices` module (`/invoices`, `/invoices/whoami`, `/invoices/admin/report`) |
 | `InvoiceController.php` | reads the identity; never chooses a tenant |
 | `InvoiceRepository.php` | every query carries `tenant_id = :tenant` from the identity |
-| `tests/SecurityGatewayTest.php` | boots a real kernel and proves each point above |
+| `Tests/SecurityGatewayTest.php` | boots a real kernel and proves each point above |
 
 Wiring (the runnable version is `app/bootstrap/app.php`):
 

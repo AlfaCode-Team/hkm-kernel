@@ -18,8 +18,8 @@ not fetched beside the binary, so there is no unverified path.
 | `module.json` | The `daemon` block (linux-amd64, linux-arm64, darwin-arm64 pinned; darwin-amd64 deliberately not) |
 | `daemon/relay.conf` | The config template |
 | `DaemonController.php` | `/daemon/spec`, `/daemon/unit`, `/daemon/config` — previews, nothing written |
-| `tests/DaemonsTest.php` | Spec parsing, refusals, a tampered download, config and unit rendering |
-| `tests/ScriptedDownloader.php` | A `Downloader` that serves test bytes, so tampering needs no network |
+| `Tests/DaemonsTest.php` | Spec parsing, refusals, a tampered download, config and unit rendering |
+| `Tests/ScriptedDownloader.php` | A `Downloader` that serves test bytes, so tampering needs no network |
 
 Platforms are always named with `Platform::of('Linux', 'x86_64')`:
 `Platform::current()` refuses Windows by design. The real extract/install

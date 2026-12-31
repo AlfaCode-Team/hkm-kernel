@@ -19,7 +19,7 @@ write that fails half-way is rolled back as a whole.
 | `NotesSchema.php` | creates the two tables if missing, on first use (a real app would use migrations — see `../Migrations`) |
 | `proj.json`, `app/bootstrap/app.php`, `app/public/index.php` | the runnable project: the module on a SQLite file in `var/` |
 | `example.json` | the requests the serve smoke test sends over real HTTP |
-| `tests/SqliteNotesTest.php` | binds `new Project\Infrastructure\PdoDatabase('sqlite::memory:')` as the `DatabasePort` and checks every result in SQLite itself |
+| `Tests/SqliteNotesTest.php` | binds `new Project\Infrastructure\PdoDatabase('sqlite::memory:')` as the `DatabasePort` and checks every result in SQLite itself |
 
 The rollback test creates a note whose second tag breaks a `CHECK` constraint:
 the note row was already inserted, and afterwards SQLite has no trace of it.

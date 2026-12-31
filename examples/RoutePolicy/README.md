@@ -30,7 +30,7 @@ plugin instead of maintaining a fork.
 | `Mail/`, `Reports/` | The "plugins": module.json, Provider, controller |
 | `Http/HealthController.php` | A project route, untouched by policies |
 | `proj.json`, `app/` | The runnable project (hides `GET /mail/demo/*`) |
-| `tests/RoutePolicyTest.php` | Each policy form, checked over the whole route surface |
+| `Tests/RoutePolicyTest.php` | Each policy form, checked over the whole route surface |
 
 ## Run it
 

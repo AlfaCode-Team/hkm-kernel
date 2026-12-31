@@ -30,7 +30,7 @@ is refused with 401 before any module loads; modules never see a JWT, only an
 | `DemoTokenController.php` | DEMO ONLY: `GET /dev/token` for trying it with curl |
 | `Provider.php`, `module.json` | the `account` module: `/account/status` (public), `/account/me`, `/account/stats` |
 | `AccountController.php` | reads the identity; `stats` requires the `admin` role |
-| `tests/JwtAuthTest.php` | boots a real kernel and sends real bearer tokens |
+| `Tests/JwtAuthTest.php` | boots a real kernel and sends real bearer tokens |
 
 Wiring:
 

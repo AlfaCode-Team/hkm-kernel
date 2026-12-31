@@ -16,7 +16,7 @@ what the router matches, so the spec cannot drift from the routes, and a
 | `module.json` | The routes being documented, including `/internal/health` (left out) |
 | `BookController.php` | A tiny books API |
 | `SpecController.php` | `GET /openapi.json`, generated live from the manifest |
-| `tests/OpenApiSpecTest.php` | Paths, parameter schemas, exclusions, server URL, the HTTP route, the CLI command |
+| `Tests/OpenApiSpecTest.php` | Paths, parameter schemas, exclusions, server URL, the HTTP route, the CLI command |
 
 Bodies are not described: no `module.json` declaration carries them, and the
 generator says so rather than invent shapes. `{id:num}` is emitted as

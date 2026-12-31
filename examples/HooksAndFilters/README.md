@@ -34,7 +34,7 @@ missing or misspelled filter is caught at startup, not by a user.
 | `Shop/ThrottleFilter.php` | Reads its per-route arguments. It keeps its counts in `CachePort`, because a stage is shared across requests and must hold no state. |
 | `Reports/` | `requiresFilters: ["throttle"]`, and `/reports/daily` with `throttle:2,1`. It does not get `stamp`. |
 | `app/bootstrap/app.php`, `proj.json` | The served app: Shop and Reports, with the throttle counting in the file cache. |
-| `tests/HooksAndFiltersTest.php` | The proof, including the boot failure and the strict-filter failure. |
+| `Tests/HooksAndFiltersTest.php` | The proof, including the boot failure and the strict-filter failure. |
 
 ## Run it
 

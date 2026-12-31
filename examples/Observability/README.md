@@ -19,7 +19,7 @@ because the stage sits outside the gateway.
 | `FileMetrics.php` | MetricsPort writing to `var/metrics.jsonl` (used when served) |
 | `MemoryMetrics.php`, `MemoryTracer.php`, `MemorySpan.php` | In-memory adapters for the tests |
 | `ApiKeyLayer.php` | A tiny security layer, to show denied requests are counted |
-| `tests/ObservabilityTest.php`, `tests/FileMetricsTest.php` | All of the above |
+| `Tests/ObservabilityTest.php`, `Tests/FileMetricsTest.php` | All of the above |
 
 Note: with no TracerPort bound the kernel traces through a shared no-op, but
 it does not put that no-op in the container — a module that injects

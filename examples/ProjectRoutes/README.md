@@ -29,7 +29,7 @@ customised without forking the plugin.
 | `Http/` | Project controllers (ping, dashboard, the replacement products page) |
 | `Products/` | The module: contract, implementation, its own controller |
 | `proj.json`, `app/` | The runnable project |
-| `tests/ProjectRoutesTest.php` | Loading, requires, override, boot failure |
+| `Tests/ProjectRoutesTest.php` | Loading, requires, override, boot failure |
 
 ## Run it
 

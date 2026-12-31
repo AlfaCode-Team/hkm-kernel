@@ -17,8 +17,8 @@ Redis adapter would be a third row.
 | `CacheController.php` | The routes below |
 | `module.json`, `Provider.php` | The module (routes under `/cache`) |
 | `proj.json`, `app/bootstrap/app.php`, `app/public/index.php` | The runnable project (FileCache under `var/cache`) |
-| `tests/CacheAndLocksTest.php` | Every cache and lock behaviour, on both adapters |
-| `tests/CacheRoutesTest.php` | The routes, through a real kernel |
+| `Tests/CacheAndLocksTest.php` | Every cache and lock behaviour, on both adapters |
+| `Tests/CacheRoutesTest.php` | The routes, through a real kernel |
 
 Not shown: a lock's own TTL running out (it needs a real wait of 2s+). A
 cache entry's expiry is shown without waiting, by storing it with a negative TTL.

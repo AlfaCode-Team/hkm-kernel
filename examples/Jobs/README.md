@@ -24,7 +24,7 @@ can write to the queue can make the worker run something it did not produce.
   (linear, base 30 → 60s before attempt 2, 90s before attempt 3); on its last
   attempt `failed()` runs and the job is not retried again.
 - Signed payloads: `withWorkerSecret()` on the kernel, and a queue adapter that
-  stamps `JobPayload::sign()` at push time (`tests/SigningQueue.php`). A tampered
+  stamps `JobPayload::sign()` at push time (`Tests/SigningQueue.php`). A tampered
   or unsigned envelope is refused and sent to the queue's `fail()` (dead letter).
 
 ## Files
@@ -39,7 +39,7 @@ can write to the queue can make the worker run something it did not produce.
 | `ReportStore.php` | where results go (SQLite table, created on first use) |
 | `app/worker/run.php` | the worker process |
 | `proj.json`, `app/bootstrap/app.php`, `app/public/index.php`, `example.json` | the runnable project and its smoke requests |
-| `tests/JobsTest.php`, `tests/SigningQueue.php` | the worker end to end, on an in-memory signing queue |
+| `Tests/JobsTest.php`, `Tests/SigningQueue.php` | the worker end to end, on an in-memory signing queue |
 
 ## Run it
 

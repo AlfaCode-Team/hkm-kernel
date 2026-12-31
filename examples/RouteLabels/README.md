@@ -39,7 +39,7 @@ on one endpoint or recorded for work that never happened.
 | `Ledger.php` | Where the sinks write, in `CachePort`. |
 | `InvoiceController.php` | Business code with no audit, metric or event code in it. |
 | `app/bootstrap/app.php`, `proj.json` | The served app. Its sinks write to the file cache under `var/`. |
-| `tests/RouteLabelsTest.php` | The proof. |
+| `Tests/RouteLabelsTest.php` | The proof. |
 
 ## Run it
 

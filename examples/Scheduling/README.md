@@ -30,7 +30,7 @@ and `withoutOverlapping` makes it safe to run that line on several servers.
 | `ScheduleController.php` | the scheduler over HTTP, each route taking `?at=<ISO time>` |
 | `app/console.php` | the console: `schedule:list`, `schedule:run`, `sessions:prune` |
 | `proj.json`, `app/bootstrap/app.php`, `app/public/index.php`, `example.json` | the runnable project and its smoke requests |
-| `tests/SchedulingTest.php` | all of the above at fixed moments |
+| `Tests/SchedulingTest.php` | all of the above at fixed moments |
 
 ## Run it
 

@@ -32,7 +32,7 @@ scripts and CI can rely on the exit codes.
 | `CommandsController.php` | lists the registered commands over HTTP |
 | `app/console.php` | the console entry point: `exit($kernel->cli()->run($argv));` |
 | `proj.json`, `app/bootstrap/app.php`, `app/public/index.php`, `example.json` | the runnable project and its smoke requests |
-| `tests/CliCommandsTest.php` | every command and exit code, output captured |
+| `Tests/CliCommandsTest.php` | every command and exit code, output captured |
 
 ## Run it
 

@@ -31,7 +31,7 @@ re-checked (or forgotten) in every controller. All of it is compiled at boot.
 | `Provider.php` | The module; it binds nothing |
 | `CatalogController.php` | Actions that echo what the router passed them |
 | `proj.json`, `app/` | The runnable project (serves with 405 + trailing-slash redirect ON) |
-| `tests/RoutingTest.php` | Every rule above, through the real pipeline |
+| `Tests/RoutingTest.php` | Every rule above, through the real pipeline |
 
 ## Run it
 

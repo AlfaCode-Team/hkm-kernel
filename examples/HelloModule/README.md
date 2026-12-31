@@ -27,7 +27,7 @@ per request.
 | `proj.json` | Marks the folder as a project for `hkm run` |
 | `app/bootstrap/app.php` | Builds the kernel: modules, ports, security |
 | `app/public/index.php` | The front controller |
-| `tests/HelloModuleTest.php` | Boots a real kernel and checks every behaviour above |
+| `Tests/HelloModuleTest.php` | Boots a real kernel and checks every behaviour above |
 
 ## Run it
 

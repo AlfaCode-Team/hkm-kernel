@@ -19,8 +19,8 @@ bad release can be undone batch by batch.
 | `MigrationsController.php`, `module.json`, `Provider.php` | `GET /migrations` (status + tables), `POST /migrations/run`, `POST /migrations/rollback[?steps=N]` |
 | `proj.json`, `app/bootstrap/app.php`, `app/public/index.php` | the runnable project, on `var/app.sqlite` |
 | `example.json` | the requests the serve smoke test sends over real HTTP |
-| `tests/MigrationsTest.php` | plays out two deploys against an in-memory SQLite database |
-| `tests/MigrationsRoutesTest.php` | the HTTP routes through a real kernel |
+| `Tests/MigrationsTest.php` | plays out two deploys against an in-memory SQLite database |
+| `Tests/MigrationsRoutesTest.php` | the HTTP routes through a real kernel |
 
 The test copies each release's files into a scratch migrations folder (what a
 deploy does) and builds a fresh engine each time, which proves the batch history

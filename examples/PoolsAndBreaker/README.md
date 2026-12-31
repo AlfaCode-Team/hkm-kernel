@@ -18,7 +18,7 @@ timeout per request, and recovers by a trickle, not a stampede.
 | `ResilienceController.php` | `/pool/demo`, `/breaker/call?fail=down|declined`, `/breaker/reset` |
 | `CacheStateStore.php` | The breaker's `StateStore` over `CachePort`, so the circuit is shared by every request/process |
 | `PaymentGateway.php`, `GatewayDown.php`, `CardDeclined.php` | A fake dependency and its two kinds of failure |
-| `tests/PoolsAndBreakerTest.php` | Pool and breaker with an injected clock (no sleeping), then the routes |
+| `Tests/PoolsAndBreakerTest.php` | Pool and breaker with an injected clock (no sleeping), then the routes |
 
 Pools use the `Stack` adapter explicitly: plain PHP, never blocking. The
 `Coroutine` adapter is for OpenSwoole and is not shown.
