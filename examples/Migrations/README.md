@@ -39,10 +39,6 @@ $engine->rollback();     // undo the last batch (rollback(steps: 2) for two)
 In an application you would usually call `LetMigrate::configure([...])` with the
 driver settings instead of building the registry by hand.
 
-**Note:** on a database that has never been migrated, call `status()` or `run()`
-before `pending()`: `pending()` does not create the tracking table itself and
-currently fails with "no such table: let_migrations".
-
 ## Run it
 
 ```bash

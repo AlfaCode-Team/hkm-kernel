@@ -37,6 +37,9 @@ Bugs the examples found.
   as a callback and called the function. A string is now always a key; pass a
   closure to compute one.
 - **`Str::slug()` lowercases non-ASCII letters** (`Über` → `über`).
+- **let-migrate `pending()` works on a fresh database** (module bumped to
+  AlfaCode-Team/Let-Migrate#11). It read the tracking table before creating
+  it, so asking what would run before anything had run failed.
 - Docs: the service, module and repository guides named `IntegrationEventBus`
   and `Kernel\Auth\Identity`, which do not exist (`EventBus`,
   `Kernel\Security\Identity`); the testing guide's fake bus could not implement

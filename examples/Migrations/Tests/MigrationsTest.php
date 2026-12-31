@@ -80,12 +80,10 @@ final class MigrationsTest extends TestCase
         $this->ship(self::RELEASE_1);
         $engine = $this->engine();
 
-        // status() before the first run: every file is known and none applied.
-        // (It is asked first on purpose: status() creates the tracking table,
-        // and pending() on a never-migrated database does not — see README.)
-        $before = $engine->status();
-        self::assertSame(['pending', 'pending'], array_column($before, 'status'));
+        // Before the first run, on a database never migrated: pending() lists
+        // both files, and status() knows them with none applied.
         self::assertCount(2, $engine->pending());
+        self::assertSame(['pending', 'pending'], array_column($engine->status(), 'status'));
 
         $engine->run();
 
