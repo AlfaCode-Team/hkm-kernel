@@ -4,6 +4,25 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.24.3] - 2026-12-31
+
+### Fixed
+
+- **`hkm upgrade` works on Windows.** It downloaded to `/tmp\hkm-kernel-….zip`:
+  the scratch folder came from `TMPDIR`, which Windows does not set, and fell
+  back to `/tmp`, which Windows does not have. curl could not open the file and
+  every upgrade stopped at "download failed". The scratch folder is now `%TMP%`,
+  then `%TEMP%`, the order Windows itself uses.
+- **On Windows, `hkm upgrade` installs the update.** It used to stop after the
+  download and ask for the zip to be extracted and `install.bat` run by hand,
+  which beside an `.msi` install leaves two kernels. It now downloads the
+  release's `.msi` and starts Windows Installer for the scope that is installed
+  (per-user, or `ALLUSERS=1` for everyone). The package's MajorUpgrade replaces
+  the old version in place: same folder, same PATH, one entry in Add or Remove
+  Programs. The installer is started without waiting, because `hkm.exe` is one
+  of the files it replaces and Windows cannot overwrite a running program. A
+  progress window shows it finishing; the log is written beside the download.
+
 ## [1.24.2] - 2026-12-30
 
 ### Changed

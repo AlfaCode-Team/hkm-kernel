@@ -425,18 +425,32 @@ fn homebrewManaged(root: []const u8) bool {
     return std.mem.indexOf(u8, root, "/Cellar/") != null;
 }
 
-/// Scratch directory for a downloaded artifact: $TMPDIR, else /tmp.
+/// Scratch directory for a downloaded artifact: $TMPDIR, else /tmp — and on
+/// Windows %TMP%, else %TEMP%, the order GetTempPath uses.
 ///
 /// macOS gives every user a private, auto-cleaned TMPDIR and only falls back to
 /// the world-writable /tmp. Since the artifact name is entirely predictable
 /// (hkm-kernel-<version>-<platform>.tar.gz), writing it to a shared /tmp on a
 /// multi-user machine is a file another user can pre-create and control.
+///
+/// Windows has no TMPDIR and no /tmp: falling through to "/tmp" there joined
+/// into `/tmp\hkm-kernel-....zip`, a folder that does not exist, and every
+/// Windows `hkm upgrade` died with curl's "Failed to open the file".
 fn tmpDir(env: *EnvMap) []const u8 {
-    if (env.get("TMPDIR")) |t| {
-        const trimmed = util.trimSlash(std.mem.trim(u8, t, " \t\r\n"));
-        if (trimmed.len > 0) return trimmed;
+    return tmpDirFor(env, @import("builtin").os.tag);
+}
+
+fn tmpDirFor(env: *EnvMap, os: std.Target.Os.Tag) []const u8 {
+    const names: []const []const u8 = if (os == .windows) &.{ "TMP", "TEMP" } else &.{"TMPDIR"};
+    for (names) |name| {
+        if (env.get(name)) |t| {
+            const trimmed = util.trimSlash(std.mem.trim(u8, t, " \t\r\n"));
+            if (trimmed.len > 0) return trimmed;
+        }
     }
-    return "/tmp";
+    // Windows always sets TMP/TEMP; this is a last resort, and a folder that
+    // exists on every Windows install, unlike /tmp.
+    return if (os == .windows) "C:\\Windows\\Temp" else "/tmp";
 }
 
 /// Download the release artifact for THIS OS + scope and install it. The binary
@@ -497,7 +511,11 @@ fn performPackagedUpgrade(
 
     const asset: []const u8 = switch (os) {
         .macos => try std.fmt.allocPrint(allocator, "hkm-kernel-{s}-macos-universal.tar.gz", .{ver}),
-        .windows => try std.fmt.allocPrint(allocator, "hkm-kernel-{s}-windows-x86_64.zip", .{ver}),
+        // The .msi, not the zip: it carries a MajorUpgrade, so Windows replaces
+        // the installed version in place — same folder, same PATH, same entry in
+        // Add or Remove Programs — where unpacking the zip beside it would leave
+        // two kernels and an install.bat to run by hand.
+        .windows => try std.fmt.allocPrint(allocator, "hkm-kernel-{s}-windows-x64.msi", .{ver}),
         else => return errUnsupported(),
     };
 
@@ -546,17 +564,56 @@ fn performPackagedUpgrade(
                 }
             }
         },
-        .windows => {
-            prompt.warn("downloaded — extract the zip and run install.bat to finish (Windows self-replace is unsafe while running).");
-            prompt.item("saved to", tmp);
-            return 0;
-        },
+        .windows => return startMsiUpgrade(allocator, io, env, target, tmp),
         else => return errUnsupported(),
     }
 
     prompt.blank();
     prompt.ok("updated. Verify with: hkm version");
     return 0;
+}
+
+/// Hand the downloaded .msi to Windows Installer and return at once.
+///
+/// hkm.exe is one of the files the package replaces, and Windows cannot
+/// overwrite a running executable. So msiexec is started WITHOUT waiting: this
+/// process exits right after, long before the installer reaches the file copy
+/// (it costs and validates first). /passive shows a progress bar and asks
+/// nothing — except the UAC prompt Windows itself raises for an everyone
+/// (per-machine) install.
+fn startMsiUpgrade(allocator: std.mem.Allocator, io: Io, env: *EnvMap, target: Scope, msi: []const u8) !u8 {
+    const log = try std.fmt.allocPrint(allocator, "{s}.log", .{msi});
+    const argv = try msiArgv(allocator, target, msi, log);
+
+    var child = std.process.spawn(io, .{
+        .argv = argv,
+        .environ_map = env,
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .ignore,
+    }) catch {
+        prompt.err("could not start the Windows Installer (msiexec).");
+        prompt.item("run it yourself", msi);
+        return 1;
+    };
+    _ = &child; // not waited on: see above
+
+    prompt.ok("the installer is running — a progress window shows it finishing.");
+    prompt.item("installer log", log);
+    prompt.muted("  when it closes, open a new terminal and check: hkm version");
+    return 0;
+}
+
+/// The msiexec command line for an upgrade of `target`. The scope must match
+/// the installed one: a per-user package does not replace a per-machine one.
+/// Per-user is the package's default (MSIINSTALLPERUSER=1); everyone is
+/// ALLUSERS=1 — the same properties CI installs each scope with.
+fn msiArgv(allocator: std.mem.Allocator, target: Scope, msi: []const u8, log: []const u8) ![]const []const u8 {
+    var argv: std.ArrayList([]const u8) = .empty;
+    try argv.appendSlice(allocator, &.{ "msiexec", "/i", msi });
+    if (target == .system) try argv.append(allocator, "ALLUSERS=1");
+    try argv.appendSlice(allocator, &.{ "/passive", "/norestart", "/l*v", log });
+    return argv.toOwnedSlice(allocator);
 }
 
 /// Linux publishes one artifact per scope; pick the one that matches.
@@ -1352,6 +1409,44 @@ test "a Homebrew-managed kernel is recognised under either prefix" {
     try std.testing.expect(!homebrewManaged("/opt/hkm-kernel"));
 }
 
+test "on Windows the scratch directory is TMP, then TEMP, never /tmp" {
+    var env = EnvMap.init(std.testing.allocator);
+    defer env.deinit();
+
+    // TMPDIR means nothing on Windows; /tmp does not exist there.
+    try env.put("TMPDIR", "/tmp");
+    try std.testing.expectEqualStrings("C:\\Windows\\Temp", tmpDirFor(&env, .windows));
+
+    try env.put("TEMP", "C:\\Users\\me\\AppData\\Local\\Temp");
+    try std.testing.expectEqualStrings("C:\\Users\\me\\AppData\\Local\\Temp", tmpDirFor(&env, .windows));
+
+    // TMP wins over TEMP, as in GetTempPath.
+    try env.put("TMP", "D:\\scratch");
+    try std.testing.expectEqualStrings("D:\\scratch", tmpDirFor(&env, .windows));
+
+    // ...and neither is read anywhere else.
+    try std.testing.expectEqualStrings("/tmp", tmpDirFor(&env, .linux));
+}
+
+test "the Windows upgrade runs the .msi for the scope that is installed" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const user = try msiArgv(a, .user, "C:\\T\\k.msi", "C:\\T\\k.msi.log");
+    try std.testing.expectEqual(@as(usize, 7), user.len);
+    try std.testing.expectEqualStrings("msiexec", user[0]);
+    try std.testing.expectEqualStrings("/i", user[1]);
+    try std.testing.expectEqualStrings("C:\\T\\k.msi", user[2]);
+    // Per-user is the package default: no ALLUSERS that would turn it per-machine.
+    for (user) |arg| try std.testing.expect(!std.mem.startsWith(u8, arg, "ALLUSERS"));
+    try std.testing.expectEqualStrings("/passive", user[3]);
+
+    const system = try msiArgv(a, .system, "C:\\T\\k.msi", "C:\\T\\k.msi.log");
+    try std.testing.expectEqualStrings("ALLUSERS=1", system[3]);
+    try std.testing.expectEqualStrings("/passive", system[4]);
+}
+
 test "the scratch directory honours TMPDIR and falls back to /tmp" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -1359,13 +1454,13 @@ test "the scratch directory honours TMPDIR and falls back to /tmp" {
 
     var env = EnvMap.init(a);
     defer env.deinit();
-    try std.testing.expectEqualStrings("/tmp", tmpDir(&env));
+    try std.testing.expectEqualStrings("/tmp", tmpDirFor(&env, .linux));
 
     // macOS hands every user a private TMPDIR, with a trailing slash.
     try env.put("TMPDIR", "/var/folders/ab/T/");
-    try std.testing.expectEqualStrings("/var/folders/ab/T", tmpDir(&env));
+    try std.testing.expectEqualStrings("/var/folders/ab/T", tmpDirFor(&env, .linux));
 
     // An empty value is not a directory — fall back rather than build "/asset".
     try env.put("TMPDIR", "");
-    try std.testing.expectEqualStrings("/tmp", tmpDir(&env));
+    try std.testing.expectEqualStrings("/tmp", tmpDirFor(&env, .linux));
 }
