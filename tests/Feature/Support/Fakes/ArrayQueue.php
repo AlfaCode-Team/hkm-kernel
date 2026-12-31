@@ -55,7 +55,7 @@ final class ArrayQueue implements QueuePort
             jobClass:    $next['job'],
             data:        $next['payload'],
             queue:       $queue,
-            attempts:    1,
+            attempts:    0,
             maxAttempts: 3,
             enqueuedAt:  new \DateTimeImmutable(),
             // Unsigned. A worker built with a signing secret will reject and

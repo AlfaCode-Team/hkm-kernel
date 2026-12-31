@@ -11,9 +11,10 @@ use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\QueuePort;
  * An in-memory QueuePort that does what a production adapter must do when the
  * worker has a secret: stamp JobPayload::sign() onto every envelope at push().
  *
- * It counts attempts from 1 ("this is attempt N") and keeps the count across
- * release(), so a job with maxAttempts 3 runs exactly three times. A release delay is RECORDED rather than waited
- * for — the test checks the delay the worker asked for without sleeping.
+ * It counts attempts as QueuePort says to — the runs before this one, so a
+ * fresh job pops with 0 — and adds one on release(), so a job with maxAttempts 3
+ * runs exactly three times. A release delay is RECORDED rather than waited for —
+ * the test checks the delay the worker asked for without sleeping.
  */
 final class SigningQueue implements QueuePort
 {
@@ -38,7 +39,7 @@ final class SigningQueue implements QueuePort
         $id = 'job-' . (++$this->sequence);
 
         $this->ready[$queue][] = [
-            'id' => $id, 'job' => $jobClass, 'data' => $payload, 'queue' => $queue, 'attempts' => 1,
+            'id' => $id, 'job' => $jobClass, 'data' => $payload, 'queue' => $queue, 'attempts' => 0,
             'signature' => $this->secret === ''
                 ? ''
                 : JobPayload::sign($this->secret, $id, $jobClass, $payload, $queue, $this->maxAttempts),

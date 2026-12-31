@@ -30,7 +30,7 @@ namespace InvoiceModule\Infrastructure\Persistence;
 
 use InvoiceModule\Domain\Entities\Invoice;
 use InvoiceModule\Domain\ValueObjects\InvoiceId;
-use AlfacodeTeam\PhpServicePlatform\Kernel\Auth\Identity;
+use AlfacodeTeam\PhpServicePlatform\Kernel\Security\Identity;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\DatabasePort;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Exceptions\RepositoryException;
 

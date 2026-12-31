@@ -9,9 +9,8 @@ use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\{Span, TracerPort};
 
 /**
  * TracerPort is injected like any port. The code never asks "is tracing on?":
- * a project that does not trace binds NullTracer::instance(), which does nothing.
- * (The kernel's own request span falls back to that no-op by itself, but does
- * not bind it for modules, so a module that injects TracerPort needs one bound.)
+ * in a project that does not trace, the kernel binds NullTracer, which does
+ * nothing.
  */
 final class OrderController
 {

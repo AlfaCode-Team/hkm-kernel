@@ -278,7 +278,7 @@ class Provider implements ModuleContract
                 repository:  $c->make(InvoiceRepository::class),
                 transaction: $c->make(TransactionManager::class),
                 collector:   $c->make(DomainEventCollector::class),
-                eventBus:    $c->make(IntegrationEventBus::class),
+                eventBus:    $c->make(EventBus::class),
                 identity:    $c->make(Identity::class),
             )
         );

@@ -56,6 +56,26 @@ final class SupportHelpersTest extends ExampleTestCase
         self::assertTrue($orders->isNotEmpty());
     }
 
+    /**
+     * A string is always a field name, even one that is also a PHP function:
+     * "count" and "date" are read from each item, not called.
+     */
+    public function test_a_field_named_like_a_php_function_is_read_not_called(): void
+    {
+        $visits = Collection::make([
+            ['date' => '2026-01-01', 'count' => 2],
+            ['date' => '2026-01-01', 'count' => 3],
+            ['date' => '2026-01-02', 'count' => 5],
+        ]);
+
+        self::assertSame(10, $visits->sum('count'));
+        self::assertEqualsWithDelta(10 / 3, $visits->avg('count'), 1e-9);
+        self::assertSame(5, $visits->max('count'));
+        self::assertSame(['2026-01-01', '2026-01-02'], $visits->groupBy('date')->keys()->toArray());
+        self::assertFalse(Collection::make(['a', 'b'])->contains('count'), 'a value, not a callback');
+        self::assertSame(13, $visits->sum(static fn(array $v): int => $v['count'] + 1), 'a closure still computes');
+    }
+
     public function test_arr_dotted_access(): void
     {
         $config = ['mail' => ['from' => ['name' => 'Clinic']]];
@@ -74,6 +94,7 @@ final class SupportHelpersTest extends ExampleTestCase
     public function test_str_case_conversions(): void
     {
         self::assertSame('order-total', Str::slug('Order Total'));
+        self::assertSame('über-café', Str::slug('Über Café'), 'non-ASCII capitals are lowered too');
         self::assertSame('order_total', Str::snake('orderTotal'));
         self::assertSame('OrderTotal', Str::studly('order_total'));
         self::assertSame('orderTotal', Str::camel('order_total'));

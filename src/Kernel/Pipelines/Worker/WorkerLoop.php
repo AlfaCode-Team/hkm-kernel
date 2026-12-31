@@ -26,7 +26,7 @@ use AlfacodeTeam\PhpServicePlatform\Kernel\Support\Paths;
  *
  * Lifecycle per message:
  *   validate signature → resolve job class → build scoped container → handle()
- *   On unhandled throwable past max attempts → failed() + dead-letter.
+ *   On unhandled throwable on its last attempt → failed() + QueuePort::fail().
  *
  * Each job gets its own request-scoped ModuleContainer (built from the compiled
  * job-manifest.php and service-manifest.php). This gives jobs access to
@@ -181,8 +181,12 @@ final class WorkerLoop
 
             if ($port === null) {
                 // Puller mode: the caller's driver owns retry/ack. Preserve the
-                // original contract, including letting a throw propagate.
-                $this->process($payload);
+                // original contract, including letting a throw propagate — but
+                // an exhausted job has already run its failed() hook: it is done.
+                try {
+                    $this->process($payload);
+                } catch (JobExhaustedException) {
+                }
                 continue;
             }
 
@@ -213,8 +217,15 @@ final class WorkerLoop
             // writing to your queue is the worst possible response to it.
             $this->report($e, $payload);
             $port->fail($payload, $e);
+        } catch (JobExhaustedException $e) {
+            // Out of attempts: failed() has run, and the job goes to the
+            // dead-letter store. It used to be ACKED here — deleted — which made
+            // "dead-letter" a word in a log line rather than a place to look.
+            $port->fail($payload, $e->getPrevious());
         } catch (\Throwable $e) {
-            if ($payload->hasExceededMaxAttempts()) {
+            // Thrown before the job ran (it could not be built, say): the same
+            // budget applies, but there is no failed() hook to call.
+            if ($payload->attempts() + 1 >= $this->maxAttemptsFor($payload)) {
                 $port->fail($payload, $e);
 
                 return;
@@ -258,6 +269,23 @@ final class WorkerLoop
             'fixed'  => new FixedRetryStrategy($base),
             default  => new ExponentialRetryStrategy($base, jitter: $jitter),
         };
+    }
+
+    /**
+     * How many times a job may run in all.
+     *
+     * The `retry.max` its module.json declares wins: it is the job author's
+     * statement of how often the work is worth trying, and it used to be
+     * compiled into the manifest and then never read. A job the manifest does
+     * not know keeps the budget its producer put on the envelope.
+     */
+    private function maxAttemptsFor(JobPayload $payload): int
+    {
+        $this->jobManifest ??= $this->loadManifest('job-manifest.php', []);
+
+        $max = $this->jobManifest[$payload->jobClass()]['retry']['max'] ?? null;
+
+        return is_int($max) && $max > 0 ? $max : max(1, $payload->maxAttempts());
     }
 
     /**
@@ -388,21 +416,23 @@ final class WorkerLoop
             ));
         }
 
-        $jobClass = $this->pipeline->resolve($payload->jobClass())
-            ?? (class_exists($payload->jobClass()) ? $payload->jobClass() : null);
+        // 2. Build a module-scoped container so the job can use TransactionManager,
+        //    DomainEventCollector, and its module's DI bindings. This also loads
+        //    the job manifest, which the class lookup below reads.
+        $container = $this->resolveContainer($payload->jobClass());
+
+        $jobClass = $this->jobClassFor($payload->jobClass());
 
         if ($jobClass === null) {
             return JobResult::skipped("Unknown job [{$payload->jobClass()}].");
         }
 
-        // 2. Build a module-scoped container so the job can use TransactionManager,
-        //    DomainEventCollector, and its module's DI bindings.
-        $container = $this->resolveContainer($payload->jobClass());
-
+        // make() autowires: a job asks for what it needs in its constructor,
+        // exactly as a controller does. `new $jobClass()` used to be the
+        // fallback for any job without an explicit binding, so a constructor
+        // dependency was a fatal error instead of an injection.
         /** @var JobContract $job */
-        $job = $container !== null
-            ? ($container->has($jobClass) ? $container->make($jobClass) : new $jobClass())
-            : ($this->core->has($jobClass) ? $this->core->make($jobClass) : new $jobClass());
+        $job = ($container ?? $this->core)->make($jobClass);
 
         try {
             return $this->runWithTimeout($job, $payload);
@@ -413,13 +443,43 @@ final class WorkerLoop
                 requestMethod: 'WORKER',
             ));
 
-            if ($payload->hasExceededMaxAttempts()) {
+            // `attempts` counts the runs before this one (QueuePort: a fresh
+            // job pops with 0), so this run is number attempts + 1. Comparing
+            // attempts alone gave every job one run more than it was allowed.
+            if ($payload->attempts() + 1 >= $this->maxAttemptsFor($payload)) {
                 $job->failed($payload, $e);
-                return JobResult::skipped('Max attempts exhausted — moved to dead-letter.');
+
+                throw new JobExhaustedException($payload, $e);
             }
 
             throw $e; // signal the driver to requeue per its retry strategy
         }
+    }
+
+    /**
+     * The class that handles a job name: the pipeline's explicit mapping, then
+     * the `handler` its module.json declared, then the name itself when it is a
+     * class. A job declared only in module.json used to be skipped as unknown —
+     * the manifest knew its handler and nothing asked it.
+     *
+     * @return class-string<JobContract>|null
+     */
+    private function jobClassFor(string $jobName): ?string
+    {
+        $candidates = [
+            $this->pipeline->resolve($jobName),
+            $this->jobManifest[$jobName]['handler'] ?? null,
+            $jobName,
+        ];
+
+        foreach ($candidates as $class) {
+            if (is_string($class) && $class !== '' && class_exists($class)
+                && is_subclass_of($class, JobContract::class)) {
+                return $class;
+            }
+        }
+
+        return null;
     }
 
     /**

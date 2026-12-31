@@ -147,7 +147,7 @@ final class Collection implements ArrayAccess, Countable, IteratorAggregate, Jso
 
     public function contains(mixed $value): bool
     {
-        if (is_callable($value)) {
+        if (self::isCallback($value)) {
             return $this->first($value, $sentinel = "\0__none__\0") !== $sentinel;
         }
         return in_array($value, $this->items, true);
@@ -207,7 +207,7 @@ final class Collection implements ArrayAccess, Countable, IteratorAggregate, Jso
     {
         $groups = [];
         foreach ($this->items as $item) {
-            $groupKey = is_callable($key) ? $key($item) : Arr::get((array) $item, $key);
+            $groupKey = self::isCallback($key) ? $key($item) : Arr::get((array) $item, $key);
             $groups[$groupKey][] = $item;
         }
         return (new self($groups))->map(static fn(array $g) => new self($g));
@@ -222,7 +222,7 @@ final class Collection implements ArrayAccess, Countable, IteratorAggregate, Jso
     {
         $values = $key === null
             ? $this->items
-            : array_map(is_callable($key) ? $key : static fn($i) => Arr::get((array) $i, $key), $this->items);
+            : array_map(self::isCallback($key) ? $key : static fn($i) => Arr::get((array) $i, $key), $this->items);
         return array_sum($values);
     }
 
@@ -308,12 +308,23 @@ final class Collection implements ArrayAccess, Countable, IteratorAggregate, Jso
         unset($this->items[$offset]);
     }
 
+    /**
+     * A closure or [object, method] pair — never a string. "count", "date" or
+     * "key" name PHP functions, so is_callable() alone turned groupBy('date')
+     * or sum('count') into a call to the function instead of a read of the
+     * field. A string is always a key here; pass a closure to compute one.
+     */
+    private static function isCallback(mixed $value): bool
+    {
+        return !is_string($value) && is_callable($value);
+    }
+
     /** @return array<mixed> */
     private function extract(string|callable|null $key): array
     {
         if ($key === null) {
             return $this->items;
         }
-        return array_map(is_callable($key) ? $key : static fn($i) => Arr::get((array) $i, $key), $this->items);
+        return array_map(self::isCallback($key) ? $key : static fn($i) => Arr::get((array) $i, $key), $this->items);
     }
 }

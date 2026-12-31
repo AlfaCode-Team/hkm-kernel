@@ -24,7 +24,7 @@ modules/{name}/tests/
 └── Fixtures/
     ├── InMemory{Name}Repository.php
     ├── Fake{Name}Service.php
-    ├── FakeIntegrationEventBus.php
+    ├── EventRecorder.php
     └── FakeTransactionManager.php
 ```
 
@@ -112,14 +112,19 @@ class InvoiceServiceTest extends \PHPUnit\Framework\TestCase
     private InvoiceService            $sut;
     private InMemoryInvoiceRepository $repo;
     private FakeTransactionManager    $txn;
-    private FakeIntegrationEventBus   $bus;
+    private EventBus                  $bus;
+    private EventRecorder             $events;
     private DomainEventCollector      $collector;
 
     protected function setUp(): void
     {
         $this->repo      = new InMemoryInvoiceRepository();
         $this->txn       = new FakeTransactionManager();
-        $this->bus       = new FakeIntegrationEventBus();
+        $this->events    = new EventRecorder();
+        $container       = new CoreContainer();
+        $container->instance(EventRecorder::class, $this->events);
+        $this->bus       = new EventBus($container);
+        $this->bus->subscribe(EventBus::ALL, EventRecorder::class);
         $this->collector = new DomainEventCollector();
 
         $this->sut = new InvoiceService(
@@ -150,7 +155,7 @@ class InvoiceServiceTest extends \PHPUnit\Framework\TestCase
     {
         $this->sut->create($this->validDto());
 
-        $events = $this->bus->dispatched(InvoiceCreatedIntegrationEvent::class);
+        $events = $this->events->dispatched(InvoiceCreatedIntegrationEvent::class);
         $this->assertCount(1, $events);
         $this->assertEquals('user-1', $events[0]->clientId);
     }
@@ -164,7 +169,7 @@ class InvoiceServiceTest extends \PHPUnit\Framework\TestCase
         } catch (ServiceException) {}
 
         $this->assertTrue($this->txn->wasRolledBack());
-        $this->assertEmpty($this->bus->all()); // no phantom events
+        $this->assertEmpty($this->events->all()); // no phantom events
     }
 
     public function test_unauthorized_user_cannot_create_for_another(): void
@@ -220,43 +225,46 @@ final class InMemoryInvoiceRepository implements InvoiceRepositoryContract
 }
 ```
 
-### FakeIntegrationEventBus
+### EventRecorder
+
+`EventBus` is final, so there is no fake bus: give the service a REAL bus with
+a recording listener subscribed to every event (`EventBus::ALL`). What the test
+asserts is then exactly what subscribers in production would have received.
 
 ```php
-final class FakeIntegrationEventBus implements IntegrationEventBusContract
-{
-    private array $dispatched = [];
+use AlfacodeTeam\PhpServicePlatform\Kernel\Events\Contracts\{EventListenerContract, IntegrationEventContract};
 
-    public function dispatch(IntegrationEventContract $event): void
+final class EventRecorder implements EventListenerContract
+{
+    /** @var list<IntegrationEventContract> */
+    private array $received = [];
+
+    public function handle(IntegrationEventContract $event): void
     {
-        $this->dispatched[] = $event;
+        $this->received[] = $event;
     }
 
+    /** @return list<IntegrationEventContract> */
     public function dispatched(string $class): array
     {
-        return array_values(array_filter(
-            $this->dispatched,
-            fn($e) => $e instanceof $class
-        ));
+        return array_values(array_filter($this->received, fn($e) => $e instanceof $class));
     }
 
-    public function all(): array { return $this->dispatched; }
-
-    public function assertDispatched(string $class, int $times = 1): void
-    {
-        $count = count($this->dispatched($class));
-        if ($count !== $times) {
-            throw new \PHPUnit\Framework\AssertionFailedError(
-                "Expected {$times} dispatch(es) of {$class}, got {$count}"
-            );
-        }
-    }
-
-    public function assertNotDispatched(string $class): void
-    {
-        $this->assertDispatched($class, 0);
-    }
+    /** @return list<IntegrationEventContract> */
+    public function all(): array { return $this->received; }
 }
+```
+
+Wire it in `setUp()`; the bus resolves listeners from the container it is
+given, so bind the recorder there as an instance:
+
+```php
+$this->events = new EventRecorder();
+$container    = new CoreContainer();
+$container->instance(EventRecorder::class, $this->events);
+
+$this->bus = new EventBus($container);
+$this->bus->subscribe(EventBus::ALL, EventRecorder::class);
 ```
 
 ### FakeTransactionManager
@@ -338,7 +346,7 @@ class InvoiceRepositoryTest extends IntegrationTestCase
 When writing or reviewing test code:
 
 - **DO** use `InMemory*Repository` fakes — never real DB in service tests
-- **DO** use `FakeIntegrationEventBus` — assert events after the service call
+- **DO** record events with an `EventRecorder` on a real `EventBus` — assert them after the service call
 - **DO** assert both that the transaction committed AND that events were dispatched
 - **DO** test the rollback path: `failOnNextSave()` → assert `wasRolledBack()` → assert no events
 - **DO** wrap repository integration tests in transactions — roll back in `tearDown()`

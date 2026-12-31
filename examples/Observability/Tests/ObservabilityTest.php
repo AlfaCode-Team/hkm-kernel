@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Examples\Observability\Tests;
 
-use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\{MetricsPort, NullTracer, TracerPort};
+use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\{MetricsPort, NullMetrics, NullTracer, TracerPort};
 use Examples\Observability\{ApiKeyLayer, MemoryMetrics, MemoryTracer, Provider};
 use Examples\Support\ExampleTestCase;
 
@@ -140,14 +140,15 @@ final class ObservabilityTest extends ExampleTestCase
     }
 
     /**
-     * With nothing bound the kernel instruments through shared no-ops and the
-     * request behaves the same. Its no-op is NOT put in the container, though,
-     * so a module that injects TracerPort itself needs one bound: NullTracer.
+     * With nothing bound the kernel binds shared no-ops: the request behaves the
+     * same, and a controller that injects TracerPort gets NullTracer.
      */
-    public function test_with_the_no_op_tracer_requests_behave_the_same(): void
+    public function test_with_nothing_bound_requests_behave_the_same(): void
     {
-        $this->boot(modules: [Provider::class], ports: [TracerPort::class => NullTracer::instance()]);
+        $kernel = $this->boot(modules: [Provider::class]);
 
         $this->get('/orders/5')->assertOk()->assertJsonFragment(['traceparent' => '']);
+        self::assertSame(NullTracer::instance(), $kernel->container()->make(TracerPort::class));
+        self::assertSame(NullMetrics::instance(), $kernel->container()->make(MetricsPort::class));
     }
 }

@@ -6,7 +6,7 @@ namespace Tests\Feature\Support;
 
 use AlfacodeTeam\PhpServicePlatform\Kernel\Http\Request;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Kernel;
-use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\{CachePort, DatabasePort, MetricsPort, QueuePort, TracerPort};
+use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\{CachePort, DatabasePort, MetricsPort, NullMetrics, QueuePort, TracerPort};
 use AlfacodeTeam\PhpServicePlatform\Kernel\Security\Identity;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Support\Paths;
 use PHPUnit\Framework\TestCase;
@@ -273,9 +273,12 @@ abstract class KernelTestCase extends TestCase
     /** Whatever metrics the request emitted, when a recorder was bound. */
     protected function metricsRecorder(): ?MetricsPort
     {
-        return $this->kernel?->container()->has(MetricsPort::class)
+        $metrics = $this->kernel?->container()->has(MetricsPort::class)
             ? $this->kernel->container()->make(MetricsPort::class)
             : null;
+
+        // The kernel binds a no-op when nothing else is: that records nothing.
+        return $metrics instanceof NullMetrics ? null : $metrics;
     }
 
     private static function rmrf(string $dir): void
