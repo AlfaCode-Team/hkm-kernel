@@ -12,8 +12,8 @@ use AlfacodeTeam\PhpServicePlatform\Kernel\Pipelines\Http\HttpPipeline;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Pipelines\Worker\WorkerPipeline;
 
 /**
- * module.json declares the jobs (name, handler, retry); this class binds what
- * they need and maps each job NAME to its class for the worker.
+ * module.json declares the jobs (name, handler, retry) and the worker resolves
+ * a job NAME through it, so this class only binds what the jobs need.
  */
 final class Provider implements ModuleContract
 {
@@ -26,18 +26,15 @@ final class Provider implements ModuleContract
     /** Runs in each job's own scoped container, exactly as it does per request. */
     public function register(ModuleContainer $container): void
     {
+        // The jobs are autowired from this container: their constructors get
+        // the Outbox without being bound themselves.
         $container->bind(Outbox::class);
-        // WorkerLoop autowires a job only when it is BOUND (its constructor gets
-        // the Outbox); an unbound job class is built with a bare `new`.
-        $container->bind(SendReceiptJob::class);
-        $container->bind(FlakyJob::class);
     }
 
     public function boot(HttpPipeline $http, CliPipeline $cli, WorkerPipeline $worker, EventBus $events): void
     {
-        // Producers push the NAME, so the class can be renamed without
-        // stranding jobs already sitting in the queue.
-        $worker->job('receipts.send', SendReceiptJob::class);
-        $worker->job('receipts.flaky', FlakyJob::class);
+        // Nothing to map. Producers push the NAME and module.json names its
+        // handler, so the class can be renamed without stranding jobs already
+        // sitting in the queue.
     }
 }

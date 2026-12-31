@@ -4,6 +4,45 @@ All notable changes to the AlfacodeTeam PhpServicePlatform (Sentinel) kernel are
 documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.25.1] - 2026-12-31
+
+Bugs the examples found.
+
+### Fixed
+
+- **A job out of attempts is dead-lettered, not deleted.** On its last attempt
+  the worker ran the job's `failed()` hook and then ACKED it, so
+  `QueuePort::fail()` (FileQueue's `<queue>.failed`) only ever received payloads
+  with a bad signature. It now gets the exhausted job too, with the job's own
+  error as the reason. Puller mode is unchanged: the job is done once
+  `failed()` has run.
+- **A job runs `max` times, not `max + 1`.** `attempts` counts earlier runs (a
+  fresh job pops with 0, as `QueuePort` says), but the worker compared it alone
+  to the budget, so a FileQueue job with 3 attempts ran 4 times.
+- **`jobs[].retry.max` is honoured.** It was compiled into the job manifest and
+  never read; the envelope's `maxAttempts` was used instead. A declared
+  `retry.max` now wins; a job the manifest does not know keeps the envelope's.
+- **A job declared only in `module.json` runs.** The worker resolved a job name
+  through `WorkerPipeline` alone and skipped anything else as "Unknown job";
+  it now falls back to the `handler` the manifest declares.
+- **Jobs are autowired.** A job not bound in the container was built with
+  `new $class()`, so any constructor dependency was a fatal error. Jobs are now
+  built by the module's container, like controllers.
+- **`TracerPort` and `MetricsPort` can always be injected.** With no adapter
+  bound the kernel used no-ops for its own spans and counters but did not bind
+  them, so a controller that type-hinted either got a 500. `NullTracer` and
+  `NullMetrics` are now bound by default.
+- **`Collection` reads a field named like a PHP function.** `groupBy('date')`,
+  `sum('count')`, `avg`, `min`, `max` and `contains` treated any callable string
+  as a callback and called the function. A string is now always a key; pass a
+  closure to compute one.
+- **`Str::slug()` lowercases non-ASCII letters** (`Über` → `über`).
+- Docs: the service, module and repository guides named `IntegrationEventBus`
+  and `Kernel\Auth\Identity`, which do not exist (`EventBus`,
+  `Kernel\Security\Identity`); the testing guide's fake bus could not implement
+  a final class and now records events on a real bus. The `RouteSpecGenerator`
+  docblock no longer claims `num` is documented by a pattern.
+
 ## [1.25.0] - 2026-12-31
 
 ### Added

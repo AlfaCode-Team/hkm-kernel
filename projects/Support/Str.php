@@ -37,7 +37,9 @@ final class Str
     public static function slug(string $value, string $separator = '-'): string
     {
         $value = preg_replace('/[^\pL\pN]+/u', $separator, $value) ?? $value;
-        return trim(strtolower($value), $separator);
+
+        // mb_: strtolower() only folds ASCII, so "Über Café" kept its Ü.
+        return trim(mb_strtolower($value, 'UTF-8'), $separator);
     }
 
     public static function startsWith(string $haystack, string $needle): bool

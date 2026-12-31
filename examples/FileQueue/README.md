@@ -14,16 +14,17 @@ a port binding; the jobs and controllers do not change.
 | File | Role |
 |---|---|
 | `module.json` | Routes, and `jobs[]`: job names → classes, `receipts.flaky` with a fixed 1s retry |
-| `Provider.php` | Binds the jobs (so they are autowired) and maps names to classes for the worker |
+| `Provider.php` | Binds the `Outbox`; the jobs are autowired and found through `module.json` |
 | `SendReceiptJob.php`, `FlakyJob.php` | A job that succeeds, one that always throws |
 | `Outbox.php` | Where "sent" receipts are recorded (in the CachePort, visible across processes) |
 | `ReceiptController.php` | Pushes jobs; shows what is waiting and what was done |
 | `app/worker/run.php` | The worker process, bounded by `maxIterations` |
 | `Tests/FileQueueTest.php` | The port by hand, then the kernel worker over it |
 
-Note: when a job throws on its LAST attempt, the worker calls its `failed()`
-hook and acks it; it is not written to `<queue>.failed` (see the test
-`test_an_exhausted_job_runs_its_failed_hook`). `fail()` is shown at the port level.
+When a job throws on its LAST attempt (`retry.max`, 3 unless declared), the
+worker calls its `failed()` hook and then `fail()`s it, so it is moved to
+`<queue>.failed` for an operator (see
+`test_an_exhausted_job_runs_its_failed_hook_and_is_dead_lettered`).
 
 ## Run it
 

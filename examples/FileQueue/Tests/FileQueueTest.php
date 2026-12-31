@@ -151,19 +151,26 @@ final class FileQueueTest extends ExampleTestCase
         self::assertSame(1, $again->attempts());
     }
 
-    /** Once a job is out of attempts the worker calls its failed() hook instead of retrying. */
-    public function test_an_exhausted_job_runs_its_failed_hook(): void
+    /**
+     * On its last run (receipts.flaky declares a retry block, so retry.max is
+     * 3) the worker calls the job's failed() hook and dead-letters it: the job
+     * is moved to "<queue>.failed", not retried and not deleted.
+     */
+    public function test_an_exhausted_job_runs_its_failed_hook_and_is_dead_lettered(): void
     {
-        // maxAttempts 0: the very first failure is already past the limit.
-        $queue  = new FileQueue($this->path('var/queue'), defaultMaxAttempts: 0);
-        $kernel = $this->boot(modules: [Provider::class], ports: [QueuePort::class => $queue]);
+        $kernel = $this->boot(modules: [Provider::class], ports: [QueuePort::class => $this->files]);
 
-        $id = $queue->push('receipts.flaky', ['order' => 8]);
+        $id = $this->files->push('receipts.flaky', ['order' => 8]);
+
+        // Two earlier runs failed: release() twice by hand, with no delay.
+        $this->files->release($this->files->pop());
+        $this->files->release($this->files->pop());
 
         $kernel->workerLoop()->run(maxIterations: 1);
 
         self::assertSame([$id], (new Outbox($this->cache))->abandoned());
-        self::assertSame(0, $queue->size(), 'not retried');
+        self::assertSame(0, $this->files->size(), 'not retried');
+        self::assertSame($id, $this->files->pop('default.failed')?->jobId(), 'kept for an operator');
     }
 
     /** The web side only queues (202 at once); the worker does the work later. */

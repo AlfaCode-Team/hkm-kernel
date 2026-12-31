@@ -43,8 +43,11 @@ use AlfacodeTeam\PhpServicePlatform\Kernel\Routing\RouteParameter;
  * ---------------------------------
  * Parameter schemas take their `pattern` straight from
  * {@see RouteParameter::TYPES}, so a documented constraint is literally the
- * regex the matcher enforces. A `{id:num}` is documented as `^[0-9]+$` because
- * that is what will be accepted, not because someone wrote it down twice.
+ * regex the matcher enforces. A `{code:alpha}` is documented with the router's
+ * own alpha pattern because that is what will be accepted, not because someone
+ * wrote it down twice. `num` is the exception: it is documented as an integer
+ * schema, the type a generated client should use, and `uuid` as a string with
+ * format uuid.
  */
 final class RouteSpecGenerator
 {

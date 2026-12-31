@@ -14,7 +14,7 @@ use AlfacodeTeam\PhpServicePlatform\Kernel\Pipelines\Cli\CliPipeline;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Pipelines\Http\HttpPipeline;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Pipelines\Server\ServerPipeline;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Pipelines\Worker\{WorkerLoop, WorkerPipeline};
-use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\{CachePort, ClockPort, LoggerPort, QueuePort, SystemClock};
+use AlfacodeTeam\PhpServicePlatform\Kernel\Ports\{CachePort, ClockPort, LoggerPort, MetricsPort, NullMetrics, NullTracer, QueuePort, SystemClock, TracerPort};
 use AlfacodeTeam\PhpServicePlatform\Kernel\Routing\{RouteIndex, UrlGenerator};
 use AlfacodeTeam\PhpServicePlatform\Kernel\Scheduling\Scheduler;
 use AlfacodeTeam\PhpServicePlatform\Commands\Schedule\{ScheduleListCommand, ScheduleRunCommand};
@@ -427,6 +427,17 @@ final class Kernel
             $concrete instanceof \Closure
                 ? $this->core->singleton($abstract, $concrete)
                 : $this->core->instance($abstract, $concrete);
+        }
+
+        // Observability is optional, but asking for it must not be: the kernel
+        // already fell back to these no-ops for its own spans and counters, yet a
+        // controller or job that type-hinted TracerPort/MetricsPort got a 500 in
+        // any application that had not bound an adapter. Binding the same no-ops
+        // makes "no tracing configured" mean silence, everywhere.
+        foreach ([TracerPort::class => NullTracer::instance(), MetricsPort::class => NullMetrics::instance()] as $port => $none) {
+            if (!$this->core->bound($port)) {
+                $this->core->instance($port, $none);
+            }
         }
 
         // Validate config + compile manifests (service/route/job/command).

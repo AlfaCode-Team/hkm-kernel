@@ -25,20 +25,16 @@ final class Provider implements ModuleContract
     {
         $container->bind(ReportStore::class, static fn($c) => new ReportStore($c->make(DatabasePort::class)));
 
-        // The worker builds a job from the container only when it is BOUND
-        // there (otherwise it calls `new Job()` with no arguments), so a job
-        // with constructor dependencies is bound explicitly.
-        $container->bind(BuildReport::class, static fn($c) => new BuildReport($c->make(ReportStore::class)));
-        $container->bind(FlakyExport::class, static fn($c) => new FlakyExport($c->make(ReportStore::class)));
+        // The jobs need no binding: the worker builds them through this
+        // container, which autowires their ReportStore like a controller's.
     }
 
     /**
-     * module.json jobs[] declares each job's queue and retry; this maps the job
-     * NAME to its handler class, which is what the worker resolves by.
+     * Nothing to map: module.json jobs[] declares each job's handler, queue and
+     * retry, and the worker resolves a job NAME through that. `$worker->job()`
+     * is still there for a job that module.json does not declare.
      */
     public function boot(HttpPipeline $http, CliPipeline $cli, WorkerPipeline $worker, EventBus $events): void
     {
-        $worker->job('reports.build', BuildReport::class);
-        $worker->job('reports.flaky', FlakyExport::class);
     }
 }

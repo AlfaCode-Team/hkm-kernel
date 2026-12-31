@@ -21,9 +21,9 @@ because the stage sits outside the gateway.
 | `ApiKeyLayer.php` | A tiny security layer, to show denied requests are counted |
 | `Tests/ObservabilityTest.php`, `Tests/FileMetricsTest.php` | All of the above |
 
-Note: with no TracerPort bound the kernel traces through a shared no-op, but
-it does not put that no-op in the container — a module that injects
-`TracerPort` needs one bound (`NullTracer::instance()`).
+With nothing bound, the kernel binds shared no-ops (`NullTracer`,
+`NullMetrics`): a module can always inject `TracerPort` and `MetricsPort`, and
+"no tracing configured" just means its spans go nowhere.
 
 ## Run it
 

@@ -62,7 +62,7 @@ final class JobsTest extends ExampleTestCase
 
     /**
      * reports.flaky declares {"strategy": "linear", "base": 30}: linear waits
-     * 30 × N seconds before attempt N — 60s before the 2nd, 90s before the 3rd.
+     * 30 × N seconds after failure N — 30s before the 2nd run, 60s before the 3rd.
      */
     public function test_a_throwing_job_is_released_with_its_declared_backoff(): void
     {
@@ -72,25 +72,28 @@ final class JobsTest extends ExampleTestCase
         $this->kernel->workerLoop()->run(maxIterations: 2, queue: 'reports');
 
         self::assertSame([
+            ['job' => 'reports.flaky', 'delay' => 30, 'attempts' => 1],
             ['job' => 'reports.flaky', 'delay' => 60, 'attempts' => 2],
-            ['job' => 'reports.flaky', 'delay' => 90, 'attempts' => 3],
         ], $this->jobs->released);
         self::assertSame([], $this->jobs->deadLetters);
     }
 
-    public function test_a_job_out_of_attempts_runs_failed_and_is_not_retried(): void
+    public function test_a_job_out_of_attempts_runs_failed_and_is_dead_lettered(): void
     {
         $this->start();
         $this->post('/reports/flaky');
 
-        // Attempts 1 and 2 are released; attempt 3 is the last of maxAttempts 3.
+        // Runs 1 and 2 are released; run 3 is the last of retry.max 3.
         $this->kernel->workerLoop()->run(maxIterations: 3, queue: 'reports');
 
         self::assertCount(2, $this->jobs->released);
         self::assertSame(0, $this->jobs->size('reports'), 'it is not retried again');
-        // NOTE: today the worker treats failed() as the dead-letter step and then
-        // ACKS the job; QueuePort::fail() is not called for an exhausted job (see
-        // README). So this asserts on failed(), which runs either way.
+        self::assertSame([], $this->jobs->acked, 'an exhausted job is not deleted');
+        self::assertSame(
+            [['job' => 'reports.flaky', 'reason' => 'export target unreachable']],
+            $this->jobs->deadLetters,
+            'it lands in the dead-letter store, with the job\'s own error as the reason',
+        );
 
         // failed() recorded it where people look.
         $this->get('/reports')->assertJsonFragment([

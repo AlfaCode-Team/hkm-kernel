@@ -37,8 +37,8 @@ use InvoiceModule\Domain\ValueObjects\{InvoiceNumber, ClientId};
 use InvoiceModule\Infrastructure\Persistence\InvoiceRepository;
 use InvoiceModule\API\IntegrationEvents\InvoiceCreatedIntegrationEvent;
 
-use AlfacodeTeam\PhpServicePlatform\Kernel\Events\{DomainEventCollector, IntegrationEventBus};
-use AlfacodeTeam\PhpServicePlatform\Kernel\Auth\Identity;
+use AlfacodeTeam\PhpServicePlatform\Kernel\Events\{DomainEventCollector, EventBus};
+use AlfacodeTeam\PhpServicePlatform\Kernel\Security\Identity;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Database\TransactionManager;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Exceptions\ServiceException;
 
@@ -48,7 +48,7 @@ final class InvoiceService implements InvoiceServiceContract
         private readonly InvoiceRepository    $repository,   // INTERNAL — Repository
         private readonly TransactionManager   $transaction,
         private readonly DomainEventCollector $collector,
-        private readonly IntegrationEventBus  $eventBus,
+        private readonly EventBus             $eventBus,
         private readonly Identity             $identity,     // from SecurityGateway
     ) {}
 
