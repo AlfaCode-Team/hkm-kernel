@@ -1,0 +1,5 @@
+{
+    "name": "route-groups",
+    "version": "1.0.0",
+    "//": "Marks this folder as an HKM project, so `hkm run examples/RouteGroups` serves app/public/index.php. The wiring itself is in app/bootstrap/app.php."
+}

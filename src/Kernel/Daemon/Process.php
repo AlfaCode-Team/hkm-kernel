@@ -55,7 +55,8 @@ final readonly class Process
         }
 
         $descriptors = [
-            0 => ['file', '/dev/null', 'r'],
+            // Windows has no /dev/null; its null device is NUL.
+            0 => ['file', \PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'r'],
             1 => ['pipe', 'w'],
             2 => ['pipe', 'w'],
         ];
@@ -144,15 +145,29 @@ final readonly class Process
             $path = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
         }
 
+        // Windows finds `tar` as tar.exe: a bare name is tried with every
+        // PATHEXT suffix, the way cmd.exe resolves it. Without this every tool
+        // was reported missing on Windows, tar.exe in System32 included.
+        $suffixes = [''];
+        if (\PHP_OS_FAMILY === 'Windows' && pathinfo($command, PATHINFO_EXTENSION) === '') {
+            $pathext  = getenv('PATHEXT');
+            $suffixes = array_map(
+                'strtolower',
+                explode(';', \is_string($pathext) && $pathext !== '' ? $pathext : '.COM;.EXE;.BAT;.CMD'),
+            );
+        }
+
         foreach (explode(PATH_SEPARATOR, $path) as $directory) {
             if ($directory === '') {
                 continue;
             }
 
-            $candidate = rtrim($directory, '/') . '/' . $command;
+            foreach ($suffixes as $suffix) {
+                $candidate = rtrim($directory, '/\\') . '/' . $command . $suffix;
 
-            if (is_file($candidate) && is_executable($candidate)) {
-                return true;
+                if (is_file($candidate) && is_executable($candidate)) {
+                    return true;
+                }
             }
         }
 

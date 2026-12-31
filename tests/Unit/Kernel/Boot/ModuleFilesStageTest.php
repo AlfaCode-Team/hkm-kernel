@@ -53,7 +53,8 @@ final class ModuleFilesStageTest extends TestCase
         $compiled = ManifestReader::readCompiled('files-manifest.php');
 
         self::assertCount(1, $compiled);
-        self::assertStringEndsWith('tests/Fixtures/FilesModule/helpers.php', $compiled[0]);
+        // The compiled path is native: back-slashes on Windows.
+        self::assertStringEndsWith('tests/Fixtures/FilesModule/helpers.php', str_replace('\\', '/', $compiled[0]));
     }
 
     public function test_it_falls_back_to_the_modules_own_composer_autoload_files(): void
@@ -66,7 +67,7 @@ final class ModuleFilesStageTest extends TestCase
         $compiled = ManifestReader::readCompiled('files-manifest.php');
 
         self::assertCount(1, $compiled, 'the non-existent composer entry must be skipped, not compiled');
-        self::assertStringEndsWith('ComposerFilesModule/Engine/functions.php', $compiled[0]);
+        self::assertStringEndsWith('ComposerFilesModule/Engine/functions.php', str_replace('\\', '/', $compiled[0]));
     }
 
     public function test_module_json_takes_precedence_over_composer_json(): void

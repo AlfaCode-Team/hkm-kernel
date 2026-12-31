@@ -1,0 +1,12 @@
+{
+    "name": "reports",
+    "version": "1.0.0",
+    "solves": "example.reports",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routes": [
+        { "method": "GET", "path": "/reports",        "handler": "Examples\\RoutePolicy\\Reports\\ReportController@index" },
+        { "method": "GET", "path": "/reports/export", "handler": "Examples\\RoutePolicy\\Reports\\ReportController@index" }
+    ]
+}

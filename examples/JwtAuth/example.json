@@ -1,0 +1,11 @@
+{
+    "title": "JWT bearer authentication as a security layer",
+    "//": "The two fixed tokens are signed with the dev-only JWT_SECRET from app/bootstrap/app.php: one expires in 2100 (demo-admin), one expired on 2026-01-01.",
+    "smoke": [
+        { "method": "GET", "path": "/account/status", "status": 200, "contains": "up" },
+        { "method": "GET", "path": "/account/me", "status": 401, "contains": "Bearer token missing." },
+        { "method": "GET", "path": "/account/me", "headers": { "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSIsInRpZCI6ImFjbWUiLCJyb2xlcyI6WyJ1c2VyIl0sImlhdCI6MTc2NzIyNTYwMCwiZXhwIjoxNzY3MjI2NTAwfQ.YxXzXDdh1OukKKdzxiD8bTXr8_1SKSPFkNGadv10XBo" }, "status": 401, "contains": "Token expired." },
+        { "method": "GET", "path": "/account/stats", "headers": { "Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJkZW1vLWFkbWluIiwidGlkIjoiYWNtZSIsInJvbGVzIjpbInVzZXIiLCJhZG1pbiJdLCJpYXQiOjE3NjcyMjU2MDAsImV4cCI6NDEwMjQ0NDgwMH0.VhIlWUUAUvEdwAiu-VzYqALw3wJuL6ijxBm3MSy9MJE" }, "status": 200, "contains": "42" },
+        { "method": "GET", "path": "/dev/token", "status": 200, "contains": "token" }
+    ]
+}

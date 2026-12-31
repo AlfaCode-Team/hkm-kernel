@@ -1,0 +1,9 @@
+{
+    "name": "inventory",
+    "version": "1.0.0",
+    "solves": "example.inventory",
+    "type": "module",
+    "requires": [],
+    "exposes": ["Examples\\RouteGroups\\Inventory\\StockContract"],
+    "routes": []
+}

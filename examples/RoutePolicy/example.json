@@ -1,0 +1,10 @@
+{
+    "title": "Route policy",
+    "smoke": [
+        { "method": "GET", "path": "/mail/status",       "status": 200, "contains": "ok" },
+        { "method": "GET", "path": "/mail/demo",         "status": 404 },
+        { "method": "GET", "path": "/mail/demo/preview", "status": 404 },
+        { "method": "GET", "path": "/reports",           "status": 200, "contains": "report" },
+        { "method": "GET", "path": "/health",            "status": 200, "contains": "healthy" }
+    ]
+}

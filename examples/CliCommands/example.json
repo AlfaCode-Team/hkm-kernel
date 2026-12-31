@@ -1,0 +1,7 @@
+{
+    "title": "CLI commands",
+    "smoke": [
+        { "method": "GET", "path": "/commands", "status": 200, "contains": "\"greet\":\"Say hello\"" },
+        { "method": "GET", "path": "/commands", "status": 200, "contains": "\"stock:show\":\"Show the units in stock of an item\"" }
+    ]
+}

@@ -1,0 +1,9 @@
+{
+    "title": "Background jobs",
+    "smoke": [
+        { "method": "POST", "path": "/reports", "headers": { "Content-Type": "application/json" },
+          "body": "{\"name\":\"january\"}", "status": 202, "contains": "reports.build" },
+        { "method": "POST", "path": "/reports/flaky", "status": 202, "contains": "reports.flaky" },
+        { "method": "GET", "path": "/reports", "status": 200, "contains": "\"queued\":2" }
+    ]
+}

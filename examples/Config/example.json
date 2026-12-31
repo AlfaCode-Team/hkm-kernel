@@ -1,0 +1,8 @@
+{
+    "title": "Configuration",
+    "smoke": [
+        { "method": "GET", "path": "/billing/settings", "status": 200, "contains": "\"currency\":\"USD\"" },
+        { "method": "GET", "path": "/billing/settings", "status": 200, "contains": "\"gateways\":[\"adyen\"]" },
+        { "method": "GET", "path": "/billing/settings", "status": 200, "contains": "\"timeout\":20" }
+    ]
+}

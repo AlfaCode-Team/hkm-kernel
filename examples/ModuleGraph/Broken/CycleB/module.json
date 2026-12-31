@@ -1,0 +1,8 @@
+{
+    "name": "cycle-b",
+    "version": "1.0.0",
+    "solves": "example.cycle.b",
+    "type": "module",
+    "requires": ["example.cycle.a"],
+    "exposes": []
+}

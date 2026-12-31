@@ -1,0 +1,12 @@
+{
+    "title": "Observability",
+    "smoke": [
+        { "method": "GET", "path": "/orders/7", "status": 200, "contains": "\"status\":\"paid\"" },
+        { "method": "GET", "path": "/orders/8", "status": 200, "contains": "00-4bf92f3577b34da6a3ce929d0e0e4736-",
+          "headers": { "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" } },
+        { "method": "GET", "path": "/orders/9", "status": 200, "contains": "\"correlationId\":\"smoke-1\"",
+          "headers": { "X-Correlation-ID": "smoke-1" } },
+        { "method": "GET", "path": "/nowhere",  "status": 404 },
+        { "method": "GET", "path": "/metrics",  "status": 200, "contains": "GET /orders/{id:num} 200\":3" }
+    ]
+}

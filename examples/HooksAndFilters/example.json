@@ -1,0 +1,10 @@
+{
+    "title": "Pipeline hooks and route filters",
+    "smoke": [
+        { "method": "GET", "path": "/shop/trace",   "status": 200, "contains": "[\"after.security\",\"after.load (container ready)\",\"filter:stamp\",\"after.execute:10\",\"after.execute:20\"]" },
+        { "method": "GET", "path": "/shop/limited", "status": 200, "contains": "filter:throttle" },
+        { "method": "GET", "path": "/shop/limited", "status": 200 },
+        { "method": "GET", "path": "/shop/limited", "status": 200 },
+        { "method": "GET", "path": "/shop/limited", "status": 429 }
+    ]
+}

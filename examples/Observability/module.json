@@ -1,0 +1,12 @@
+{
+    "name": "orders",
+    "version": "1.0.0",
+    "solves": "example.orders",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routes": [
+        { "method": "GET", "path": "/orders/{id:num}", "handler": "Examples\\Observability\\OrderController@show",   "name": "orders.show" },
+        { "method": "GET", "path": "/metrics",         "handler": "Examples\\Observability\\MetricsController@show", "name": "metrics.show" }
+    ]
+}

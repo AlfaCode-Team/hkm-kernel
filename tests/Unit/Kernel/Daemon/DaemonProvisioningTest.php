@@ -16,6 +16,7 @@ use AlfacodeTeam\PhpServicePlatform\Kernel\Daemon\Platform;
 use AlfacodeTeam\PhpServicePlatform\Kernel\Daemon\ServiceUnit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -251,6 +252,10 @@ final class DaemonProvisioningTest extends TestCase
 
     // ── The happy path, with a real tarball built here ──────────────────────
 
+    // POSIX only: the installed daemon is a #!/bin/sh script that the test runs,
+    // and its mode is asserted as 0750. Windows can do neither, and the daemons
+    // this installs are Linux and macOS builds.
+    #[RequiresOperatingSystem('Linux|Darwin|BSD')]
     public function test_a_matching_archive_is_unpacked_configured_and_recorded(): void
     {
         $archive = $this->makeTarball('#!/bin/sh' . "\n" . 'echo demod 1.2.3' . "\n");
@@ -293,6 +298,10 @@ final class DaemonProvisioningTest extends TestCase
      * password would leave the daemon's config and the project's `.env`
      * disagreeing while both files still looked right.
      */
+    // POSIX only: the installed daemon is a #!/bin/sh script that the test runs,
+    // and its mode is asserted as 0750. Windows can do neither, and the daemons
+    // this installs are Linux and macOS builds.
+    #[RequiresOperatingSystem('Linux|Darwin|BSD')]
     public function test_a_second_run_is_a_no_op_and_keeps_the_same_secret(): void
     {
         $archive    = $this->makeTarball("#!/bin/sh\nexit 0\n");
@@ -652,7 +661,8 @@ final class DaemonProvisioningTest extends TestCase
         exec(
             'tar -czf ' . escapeshellarg($out)
             . ' -C ' . escapeshellarg($this->root . '/.build')
-            . ' ' . escapeshellarg($member . '/demod') . ' 2>/dev/null',
+            . ' ' . escapeshellarg($member . '/demod')
+            . ' 2>' . (\PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null'),
             $ignored,
             $status,
         );

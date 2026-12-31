@@ -1,0 +1,8 @@
+{
+    "title": "Support helpers",
+    "smoke": [
+        { "method": "GET", "path": "/support/report",                 "status": 200, "contains": "\"revenue\":1650" },
+        { "method": "GET", "path": "/support/text?value=Order%20Total", "status": 200, "contains": "\"slug\":\"order-total\"" },
+        { "method": "GET", "path": "/support/order",                  "status": 200, "contains": "\"events\":[\"OrderPlaced\",\"OrderPaid\"]" }
+    ]
+}

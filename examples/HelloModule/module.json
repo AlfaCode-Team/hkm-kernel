@@ -1,0 +1,13 @@
+{
+    "name": "hello",
+    "version": "1.0.0",
+    "solves": "example.hello",
+    "type": "module",
+    "requires": [],
+    "exposes": ["Examples\\HelloModule\\Greeter"],
+    "routePrefix": "/hello",
+    "routes": [
+        { "method": "GET", "path": "",              "handler": "Examples\\HelloModule\\HelloController@index", "name": "hello.index" },
+        { "method": "GET", "path": "/{name:alpha}", "handler": "Examples\\HelloModule\\HelloController@greet", "name": "hello.greet" }
+    ]
+}

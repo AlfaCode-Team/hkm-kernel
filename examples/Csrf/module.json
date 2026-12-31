@@ -1,0 +1,14 @@
+{
+    "name": "forms",
+    "version": "1.0.0",
+    "solves": "example.forms",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/forms",
+    "routes": [
+        { "method": "GET",  "path": "/token",           "handler": "Examples\\Csrf\\FormController@token",   "name": "forms.token" },
+        { "method": "POST", "path": "/comments",        "handler": "Examples\\Csrf\\FormController@comment", "name": "forms.comment" },
+        { "method": "POST", "path": "/webhooks/stripe", "handler": "Examples\\Csrf\\FormController@webhook", "name": "forms.webhook" }
+    ]
+}

@@ -522,6 +522,15 @@ return $builder
 Incoming requests are mapped to a project by **host** (`app.example.com` → the `shop`
 project) via `DomainResolver`, falling back to the `HKM_PROJECT` env var, then `admin`.
 
+### Learn by example
+
+[`examples/`](examples) holds 30 small projects, one kernel feature each:
+modules, routing, security layers, errors, events, jobs, scheduling, caching,
+config, OpenAPI and more. Each one runs as a real project
+(`hkm run examples/HelloModule`), has tests that boot a real kernel, and is
+checked on Linux, macOS and Windows in CI. Start with
+[examples/README.md](examples/README.md).
+
 ---
 
 ## Core concepts

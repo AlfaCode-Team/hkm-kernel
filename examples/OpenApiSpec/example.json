@@ -1,0 +1,8 @@
+{
+    "title": "OpenAPI spec",
+    "smoke": [
+        { "method": "GET", "path": "/openapi.json", "status": 200, "contains": "\"/books/{id}\"" },
+        { "method": "GET", "path": "/books/1",      "status": 200, "contains": "Dune" },
+        { "method": "GET", "path": "/books/abc",    "status": 404 }
+    ]
+}

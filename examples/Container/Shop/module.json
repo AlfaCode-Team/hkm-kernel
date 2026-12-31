@@ -1,0 +1,15 @@
+{
+    "name": "container-shop",
+    "version": "1.0.0",
+    "solves": "example.container.shop",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/shop",
+    "routes": [
+        { "method": "GET", "path": "/quote/{amount:num}",      "handler": "Examples\\Container\\Shop\\ShopController@quote" },
+        { "method": "GET", "path": "/discounted/{amount:num}", "handler": "Examples\\Container\\Shop\\ShopController@quote",
+          "requires": ["example.container.discounts"] },
+        { "method": "GET", "path": "/whoami",                  "handler": "Examples\\Container\\Shop\\WhoAmIController@show"    }
+    ]
+}

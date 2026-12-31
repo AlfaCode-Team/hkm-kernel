@@ -1,0 +1,12 @@
+{
+    "title": "Events after commit",
+    "smoke": [
+        { "method": "POST", "path": "/patients", "headers": { "Content-Type": "application/json" },
+          "body": "{\"name\":\"Ada\"}", "status": 201, "contains": "\"undelivered\":[]" },
+        { "method": "POST", "path": "/patients/1/discharge", "status": 200, "contains": "NotifyBilling" },
+        { "method": "POST", "path": "/patients", "headers": { "Content-Type": "application/json" },
+          "body": "{\"name\":\"a name that is far too long for the forty character limit\"}", "status": 422 },
+        { "method": "GET", "path": "/patients/activity", "status": 200,
+          "contains": "{\"audit\":[\"patient.registered\",\"patient.discharged\"],\"welcomeQueued\":1}" }
+    ]
+}

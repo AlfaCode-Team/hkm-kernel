@@ -1,0 +1,10 @@
+{
+    "title": "Routing",
+    "smoke": [
+        { "method": "GET",    "path": "/catalog/products/42",   "status": 200, "contains": "\"id\":\"42\"" },
+        { "method": "GET",    "path": "/catalog/products/abc",  "status": 404 },
+        { "method": "GET",    "path": "/catalog/items/latest",  "status": 200, "contains": "latest" },
+        { "method": "GET",    "path": "/catalog/archive",       "status": 200, "contains": "all" },
+        { "method": "DELETE", "path": "/catalog",               "status": 405, "contains": "method_not_allowed" }
+    ]
+}

@@ -1,0 +1,17 @@
+{
+    "name": "billing",
+    "version": "1.0.0",
+    "solves": "example.billing",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "config": [
+        { "key": "BILLING_API_KEY", "required": true },
+        { "key": "BILLING_TIMEOUT", "type": "int" },
+        { "key": "BILLING_REGION",  "required": false }
+    ],
+    "routePrefix": "/billing",
+    "routes": [
+        { "method": "GET", "path": "/settings", "handler": "Examples\\Config\\Billing\\SettingsController@show", "name": "billing.settings" }
+    ]
+}

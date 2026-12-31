@@ -1,0 +1,18 @@
+{
+    "name": "receipts",
+    "version": "1.0.0",
+    "solves": "example.receipts",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routes": [
+        { "method": "POST", "path": "/receipts",       "handler": "Examples\\FileQueue\\ReceiptController@queue",  "name": "receipts.queue" },
+        { "method": "POST", "path": "/receipts/flaky", "handler": "Examples\\FileQueue\\ReceiptController@flaky",  "name": "receipts.flaky" },
+        { "method": "GET",  "path": "/receipts",       "handler": "Examples\\FileQueue\\ReceiptController@status", "name": "receipts.status" }
+    ],
+    "jobs": [
+        { "name": "receipts.send",  "handler": "Examples\\FileQueue\\SendReceiptJob" },
+        { "name": "receipts.flaky", "handler": "Examples\\FileQueue\\FlakyJob",
+          "retry": { "strategy": "fixed", "base": 1 } }
+    ]
+}

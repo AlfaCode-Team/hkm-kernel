@@ -1,0 +1,10 @@
+{
+    "title": "Scheduled tasks",
+    "smoke": [
+        { "method": "GET",  "path": "/schedule?at=2026-01-06T02:00:00Z", "status": 200,
+          "contains": "\"name\":\"sessions.prune\",\"at\":\"@hourly\",\"timezone\":\"UTC\",\"kind\":\"command\",\"target\":\"sessions:prune --older-than=30\",\"due\":true" },
+        { "method": "POST", "path": "/schedule/run?at=2026-01-05T23:00:00Z", "status": 200, "contains": "\"outcome\":\"queued\"" },
+        { "method": "POST", "path": "/schedule/run?at=2026-01-05T23:00:00Z", "status": 200, "contains": "a previous run still holds the lock" },
+        { "method": "GET",  "path": "/schedule/cron?expr=@daily&at=2026-01-05T00:00:00Z", "status": 200, "contains": "\"due\":true" }
+    ]
+}

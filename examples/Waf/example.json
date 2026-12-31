@@ -1,0 +1,11 @@
+{
+    "title": "Application firewall: WafLayer",
+    "//": "Four attacks, one below banAfter (5), so the clean request is never caught by a ban.",
+    "smoke": [
+        { "method": "GET", "path": "/shop/products?q=lamp", "status": 200, "contains": "Desk lamp" },
+        { "method": "GET", "path": "/shop/products?q=lamp%27%20UNION%20SELECT%20password%20FROM%20users--", "status": 403, "contains": "Request blocked." },
+        { "method": "GET", "path": "/shop/products?q=..%2F..%2F..%2Fetc%2Fpasswd", "status": 403, "contains": "security.denied" },
+        { "method": "GET", "path": "/.env", "status": 403, "contains": "Request blocked." },
+        { "method": "GET", "path": "/shop/products", "headers": { "X-Internal-Debug": "1" }, "status": 403, "contains": "Request blocked." }
+    ]
+}

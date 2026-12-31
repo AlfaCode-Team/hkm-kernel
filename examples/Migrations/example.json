@@ -1,0 +1,9 @@
+{
+    "title": "Migrations with let-migrate",
+    "smoke": [
+        { "method": "GET",  "path": "/migrations",          "status": 200, "contains": "\"status\":\"pending\"" },
+        { "method": "POST", "path": "/migrations/run",      "status": 200, "contains": "3 migration(s) applied in batch 1." },
+        { "method": "GET",  "path": "/migrations",          "status": 200, "contains": "appointments" },
+        { "method": "POST", "path": "/migrations/rollback", "status": 200, "contains": "3 migration(s) rolled back." }
+    ]
+}

@@ -1,0 +1,13 @@
+{
+    "name": "invites",
+    "version": "1.0.0",
+    "solves": "example.invites",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routes": [
+        { "method": "GET", "path": "/members/{id:num}",        "handler": "Examples\\NamedUrls\\InviteController@member", "name": "members.show" },
+        { "method": "GET", "path": "/invites/{id:num}/link",   "handler": "Examples\\NamedUrls\\InviteController@link",   "name": "invites.link" },
+        { "method": "GET", "path": "/invites/{id:num}/accept", "handler": "Examples\\NamedUrls\\InviteController@accept", "name": "invites.accept" }
+    ]
+}

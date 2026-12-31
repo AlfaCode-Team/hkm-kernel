@@ -1,0 +1,9 @@
+{
+    "title": "CSRF protection with CsrfTokenLayer",
+    "smoke": [
+        { "method": "GET", "path": "/forms/token", "status": 200, "contains": "token" },
+        { "method": "POST", "path": "/forms/comments", "headers": { "Content-Type": "application/x-www-form-urlencoded" }, "body": "body=hi", "status": 403, "contains": "CSRF token missing." },
+        { "method": "POST", "path": "/forms/comments", "headers": { "Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": "1.forged" }, "body": "body=hi", "status": 403, "contains": "CSRF token invalid or expired." },
+        { "method": "POST", "path": "/forms/webhooks/stripe", "headers": { "Content-Type": "application/x-www-form-urlencoded" }, "body": "id=evt_1", "status": 200, "contains": "received" }
+    ]
+}

@@ -1,0 +1,16 @@
+{
+    "name": "library",
+    "version": "1.0.0",
+    "solves": "example.library",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routes": [
+        { "method": "GET",  "path": "/books",                 "handler": "Examples\\OpenApiSpec\\BookController@index", "name": "books.index" },
+        { "method": "GET",  "path": "/books/{id:num}",        "handler": "Examples\\OpenApiSpec\\BookController@show",  "name": "books.show" },
+        { "method": "GET",  "path": "/authors/{slug:slug}",   "handler": "Examples\\OpenApiSpec\\BookController@author", "name": "authors.show" },
+        { "method": "POST", "path": "/books",                 "handler": "Examples\\OpenApiSpec\\BookController@create", "name": "books.create" },
+        { "method": "GET",  "path": "/internal/health",       "handler": "Examples\\OpenApiSpec\\BookController@health", "name": "internal.health" },
+        { "method": "GET",  "path": "/openapi.json",          "handler": "Examples\\OpenApiSpec\\SpecController@show",  "name": "openapi.json" }
+    ]
+}

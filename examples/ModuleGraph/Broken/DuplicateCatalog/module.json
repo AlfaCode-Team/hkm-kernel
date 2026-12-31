@@ -1,0 +1,8 @@
+{
+    "name": "duplicate-catalog",
+    "version": "1.0.0",
+    "solves": "example.catalog",
+    "type": "module",
+    "requires": [],
+    "exposes": []
+}

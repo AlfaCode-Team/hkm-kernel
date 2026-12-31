@@ -1,0 +1,3 @@
+# What a served example writes at runtime: its SQLite file, cache, queue,
+# compiled manifests and logs. Each example recreates it from nothing.
+/*/var/

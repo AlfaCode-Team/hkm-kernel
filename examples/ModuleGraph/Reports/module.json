@@ -1,0 +1,11 @@
+{
+    "name": "reports",
+    "version": "1.0.0",
+    "solves": "example.reports",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routes": [
+        { "method": "GET", "path": "/reports", "handler": "Examples\\ModuleGraph\\Reports\\ReportsController@index", "name": "reports.index" }
+    ]
+}

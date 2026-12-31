@@ -1,0 +1,15 @@
+{
+    "name": "cache-demo",
+    "version": "1.0.0",
+    "solves": "example.cache",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/cache",
+    "routes": [
+        { "method": "GET", "path": "/hits",   "handler": "Examples\\CacheAndLocks\\CacheController@hits",   "name": "cache.hits" },
+        { "method": "GET", "path": "/report", "handler": "Examples\\CacheAndLocks\\CacheController@report", "name": "cache.report" },
+        { "method": "GET", "path": "/lock",   "handler": "Examples\\CacheAndLocks\\CacheController@lock",   "name": "cache.lock" },
+        { "method": "GET", "path": "/flush",  "handler": "Examples\\CacheAndLocks\\CacheController@flush",  "name": "cache.flush" }
+    ]
+}

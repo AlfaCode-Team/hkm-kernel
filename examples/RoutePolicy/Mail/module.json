@@ -1,0 +1,16 @@
+{
+    "name": "mail",
+    "version": "1.0.0",
+    "solves": "example.mail",
+    "type": "module",
+    "requires": [],
+    "exposes": [],
+    "routePrefix": "/mail",
+    "routes": [
+        { "method": "GET",  "path": "/status",       "handler": "Examples\\RoutePolicy\\Mail\\MailController@status" },
+        { "method": "POST", "path": "/send",         "handler": "Examples\\RoutePolicy\\Mail\\MailController@send" },
+        { "method": "GET",  "path": "/demo",         "handler": "Examples\\RoutePolicy\\Mail\\MailController@demo" },
+        { "method": "GET",  "path": "/demo/send",    "handler": "Examples\\RoutePolicy\\Mail\\MailController@demo" },
+        { "method": "GET",  "path": "/demo/preview", "handler": "Examples\\RoutePolicy\\Mail\\MailController@demo" }
+    ]
+}
